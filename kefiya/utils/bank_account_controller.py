@@ -120,18 +120,16 @@ class BankAccountController:
                     bank_transaction_doc.party_type = payment_doc.get('party_type')
                     bank_transaction_doc.save()
 
-                bank_account_name = newBankAccount.name
-                bank_account_link = f'<a href="bank-account/{bank_account_name}">{bank_account_name}</a>'
-
-                frappe.msgprint(_("Successfully created Bank Account: {0}").format(bank_account_link))
-                return {"bankAccount": newBankAccount, "status": True}
+                # The client reports the result, so the wizard can move on to
+                # the next account without a message box in between.
+                return {"bankAccount": newBankAccount, "status": True, "created": True}
             else:
-                frappe.msgprint(_("Bank account already exists"))
                 return {
                     "bankAccount": frappe.get_doc(
                         'Bank Account',
                         bankAccountName),
-                    "status": True
+                    "status": True,
+                    "created": False
                 }
             
         except Exception as e:

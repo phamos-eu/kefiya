@@ -127,14 +127,31 @@ kefiya.iban_tools = {
 				payment_doc: frm,
 				bankData: bankInfo.bankData,
 			},
-			callback: resultCallback,
+			callback: function(r) {
+				if (r.message && r.message.status == true) {
+					const name = r.message.bankAccount.name;
+					const link = `<a href="/app/bank-account/${encodeURIComponent(name)}">${frappe.utils.escape_html(name)}</a>`;
+					frappe.show_alert({
+						message: r.message.created
+							? __("Successfully created Bank Account: {0}", [link])
+							: __("Bank account already exists: {0}", [link]),
+						indicator: r.message.created ? "green" : "orange",
+					}, 7);
+				}
+				resultCallback(r);
+			},
 			/*
 			callback: function(r) {
 				console.log(r);
 			},*/
 		});
 	},
-	setPartyBankAccount: function(frm, callback) {
+	// opts (all optional), used by the wizard to step through accounts:
+	//   title   - dialog title
+	//   on_skip - adds a "Skip" button that closes the dialog and calls it
+	//   on_stop - called when the dialog is closed without Submit or Skip
+	setPartyBankAccount: function(frm, callback, opts) {
+		opts = opts || {};
 		kefiya.iban_tools.getBankDetailsByIBAN(frm.doc.bank_party_iban
 			, async function(data) {
 			
@@ -147,8 +164,11 @@ kefiya.iban_tools = {
 					party_name = await kefiya.iban_tools.getPartyName(defalutValue, frm.doc.party)
 				}
 				
+				// Set once Submit or Skip closes the dialog, so on_stop only
+				// fires when the user closes it themselves.
+				let answered = false;
 				let dialog = new frappe.ui.Dialog({
-					title: __('Create Bank Account'),
+					title: opts.title || __('Create Bank Account'),
 					fields: [{
 						label: 'Bank Account',
 						fieldtype: 'Section Break',
@@ -271,10 +291,24 @@ kefiya.iban_tools = {
 						data.bankData.bankCode = dialog.get_value("bank_code")
 						data.bankData.bic = dialog.get_value('bic')
 						
+						answered = true;
 						kefiya.iban_tools.createPartyBankAccount(frm.doc, data, callback);
 						dialog.hide();
 					},
 				});
+				if (opts.on_skip) {
+					dialog.set_secondary_action_label(__('Skip'));
+					dialog.set_secondary_action(function() {
+						answered = true;
+						dialog.hide();
+						opts.on_skip();
+					});
+				}
+				dialog.onhide = function() {
+					if (!answered && opts.on_stop) {
+						opts.on_stop();
+					}
+				};
 				dialog.show();
 					
 			} else {
