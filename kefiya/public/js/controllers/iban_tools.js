@@ -42,7 +42,21 @@ kefiya.iban_tools = {
 	isValidBic: function(value) {
 		return /^([A-Z]{6}[A-Z2-9][A-NP-Z1-9])(X{3}|[A-WY-Z0-9][A-Z0-9]{2})?$/.test( value.toUpperCase() );
 	},
+	// Always calls back, so the caller can fall back to manual entry. When
+	// the bank could not be looked up, data.lookupError says why and the
+	// bank fields are empty.
 	getBankDetailsByIBAN: function(iban,callback) {
+		// Bank exports can carry spaces or lower case; the masking below
+		// works by position, so normalise first.
+		iban = String(iban || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+		const noBankData = (lookupError) => ({
+			valid: false,
+			messages: lookupError || "",
+			iban: iban,
+			bankData: {bankCode: '', name: '', zip: '', city: '', bic: ''},
+			checkResults: {bankCode: true},
+			lookupError: lookupError,
+		});
 		const regex = /(?<=.{12})./gi;
 		// https://openiban.com/#additional-info
 		const supported_countries = [
@@ -65,27 +79,19 @@ kefiya.iban_tools = {
 				type: 'GET',
 				success: function(data){
 					
-					if(data.checkResults.bankCode){
+					if(data && data.checkResults && data.checkResults.bankCode){
 						callback(data);
 					}else{
-						frappe.throw(__("Could not fetch bank details"));
+						callback(noBankData(__("OpenIBAN does not know the bank code of this IBAN.")));
 					}
 				},
 				error: function(/* data */) {
-					frappe.throw(__("Could not fetch bank details"));
+					callback(noBankData(__("OpenIBAN could not be reached.")));
 				}
 			});
 		}else{
-			data = {
-				valid: false,
-				messages: 'Invalid IBAN',
-				iban: iban,
-				bankData: {bankCode: '', name: '', zip: '', city: '', bic: ''},
-				checkResults: {bankCode: true}
-			}
-			
-			callback(data)
-			// frappe.throw(__("Unsupported IBAN country code: {0}",["<b>"+ibanCountryCode+"</b>"]));
+			// OpenIBAN has no bank data for this country: enter it by hand.
+			callback(noBankData());
 		}
 	},
 	getPartyName: function(party_type, party) {
@@ -253,7 +259,11 @@ kefiya.iban_tools = {
 					}, {
 						label: 'Bank Details',
 						fieldtype: 'Section Break',
-						description:(data.bankData.name)? 'The below data is fetched by using <a href="https://openiban.com/" target="_blank">OpenIban webservice</a>, please make sure that you validate the result manually or by using the validation service.': ''
+						description: data.lookupError
+							? '<span class="text-warning">' + __("Could not fetch bank details.") + ' '
+								+ frappe.utils.escape_html(data.lookupError) + ' '
+								+ __("Please enter them manually.") + '</span>'
+							: (data.bankData.name)? 'The below data is fetched by using <a href="https://openiban.com/" target="_blank">OpenIban webservice</a>, please make sure that you validate the result manually or by using the validation service.': ''
 					}, {
 						label: 'Bank Name',
 						fieldname: 'bank_name',
