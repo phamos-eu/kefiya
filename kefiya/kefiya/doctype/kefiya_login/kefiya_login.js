@@ -209,37 +209,39 @@ frappe.ui.form.on('Kefiya Login', {
 			return;
 		}
 
-		const dialog = new frappe.ui.Dialog({
-			title: __("Choose Bank Account"),
-			fields: [
-				{
-					fieldtype: "Select",
-					fieldname: "account_iban",
-					label: __("Account IBAN"),
-					options: ibanList,
-					default: ibanList.includes(frm.doc.account_iban) ? frm.doc.account_iban : ibanList[0],
-					reqd: 1,
-				},
-			],
-			primary_action_label: __("Save"),
-			primary_action: async (values) => {
-				// The server saved the login while loading (connection state),
-				// so save on the server and reload, instead of saving the
-				// now outdated form.
-				await frappe.db.set_value("Kefiya Login", frm.doc.name, {
-					account_iban: values.account_iban,
-					iban_list: JSON.stringify(ibanList),
-				});
-				// only now: if saving fails, the dialog and the choice stay
-				dialog.hide();
-				await frm.reload_doc();
-				frm.toggle_display("transaction_settings_section", true);
+		// In the session window, below its log (02.12.2026): the last step of
+		// Load Accounts, not a window of its own on top of it.
+		kefiya.progress.prompt([
+			{
+				fieldtype: "Select",
+				fieldname: "account_iban",
+				label: __("Account IBAN"),
+				options: ibanList,
+				default: ibanList.includes(frm.doc.account_iban) ? frm.doc.account_iban : ibanList[0],
+				reqd: 1,
 			},
-		});
-		dialog.show();
+		], async (values, dialog) => {
+			// The server saved the login while loading (connection state),
+			// so save on the server and reload, instead of saving the
+			// now outdated form.
+			await frappe.db.set_value("Kefiya Login", frm.doc.name, {
+				account_iban: values.account_iban,
+				iban_list: JSON.stringify(ibanList),
+			});
+			// only now: if saving fails, the question and the choice stay
+			dialog.hide();
+			kefiya.progress.note(__("Account saved: {0}", [values.account_iban]));
+			await frm.reload_doc();
+			frm.toggle_display("transaction_settings_section", true);
+		}, __("Choose Bank Account"), { primary_label: __("Save"), keep_open: true });
 	},
 	call_get_login_accounts: function(frm){
 		kefiya.interactive.start_progress(frm);
+		// The session window opens right away, so whatever comes -- progress,
+		// the bank's refusal, the TAN, the choice of account -- comes into
+		// it, one under the other, instead of a window of its own each.
+		kefiya.progress.reset();
+		kefiya.progress.update(__("Loading accounts"), 0, frm.doc.name);
 		frappe.call({
 			method:"kefiya.utils.client.get_accounts",
 			args: {

@@ -25,6 +25,11 @@ import "./controllers/payee_check";
 // What a failed frappe.call actually said. Shared by the fetch and the TAN
 // box, which were one file until the box moved out.
 import "./controllers/call_error";
+// The one session window (progress, log, and the question below it). The
+// TAN box asks inside it since 02.12.2026, so it must be there wherever the
+// box is -- the Kefiya page and the outgoing payments included, which never
+// loaded it.
+import "./controllers/fints_progress_log";
 // The TAN box. Three callers -- the collective fetch, the outgoing payments
 // and the Kefiya Login form -- and no share in what any of them does
 // otherwise, so it is not a part of any one of them.

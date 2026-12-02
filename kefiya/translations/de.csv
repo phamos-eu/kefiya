@@ -731,3 +731,6 @@ The bank does not allow instant payments on this account. {0} therefore goes to 
 The result could not be shown.,Das Ergebnis lässt sich nicht anzeigen.
 not an account of this access,kein Konto dieses Zugangs
 "The bank named this account {0} times in its account list; the entries were combined:","Die Bank hat dieses Konto {0}-mal in ihrer Kontenliste genannt; die Einträge wurden zusammengefasst:"
+Account saved: {0},Konto gespeichert: {0}
+Bank connection,Bankverbindung
+Choose Bank Account,Bankkonto auswählen

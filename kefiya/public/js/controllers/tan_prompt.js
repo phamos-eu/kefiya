@@ -242,7 +242,11 @@ frappe.provide("kefiya");
         if (challenge) fields.unshift(challenge);
 
         var transfer = opts && opts.transfer;
-        var dialog = frappe.prompt(fields, function (values) {
+        // In the one session window, below its log (02.12.2026): the box
+        // used to be a window of its own and opened over the progress window
+        // and over every error message -- several windows stacked. The box
+        // returned has the parts of a dialog this file uses.
+        var dialog = kefiya.progress.prompt(fields, function (values) {
             // A typed TAN for a transfer goes where the order is known. The
             // general resolve below neither checks what the bank answered nor
             // marks the order sent -- an order released this way stayed
@@ -301,7 +305,7 @@ frappe.provide("kefiya");
                     if (done) done(false);
                 }
             });
-        }, tanTitle(data));
+        }, tanTitle(data), { primary_label: __("Submit") });
 
         // Into the TAN field, not into the dialog. The mode and the medium
         // above it are read-only -- the only thing to do here is type six
@@ -453,12 +457,13 @@ frappe.provide("kefiya");
     function waitingBox(login, names, ceiling, onStop) {
         var esc = frappe.utils.escape_html;
         var closing = false;
-        var d = new frappe.ui.Dialog({
-            title: __("Release in your banking app"),
-            fields: [{ fieldtype: "HTML", fieldname: "body" }],
-            primary_action_label: __("Stop waiting"),
-            primary_action: function () { onStop(); },
-        });
+        // In the session window too, below the log: one window for the whole
+        // bank session (02.12.2026).
+        var d = kefiya.progress.prompt(
+            [{ fieldtype: "HTML", fieldname: "body" }],
+            function () { onStop(); },
+            __("Release in your banking app"),
+            { primary_label: __("Stop waiting") });
         d.fields_dict.body.$wrapper.html(
             "<p>" + __("The bank is waiting for your release in its app.")
             + "</p><p class='text-muted small'>" + esc(login)
@@ -467,7 +472,6 @@ frappe.provide("kefiya");
         d.$wrapper.on("hidden.bs.modal", function () {
             if (!closing) onStop();
         });
-        d.show();
         return {
             tick: function (elapsed) {
                 var left = Math.max(0, Math.round((ceiling - elapsed) / 1000));
