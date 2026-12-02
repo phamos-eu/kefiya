@@ -221,6 +221,52 @@ class TestTheBanksStandingOrdersOnFile(_Base):
         self.assertEqual(store["Kefiya Standing Order"][0]["status"],
                          "Ended")
 
+    def test_a_new_identifier_is_the_same_order(self):
+        """02.12.2026: a Volksbank reports one standing order under a new
+        identifier on a later fetch. It was filed anew every time."""
+        store = self.store([])
+        sync = self.load("kefiya.utils.bank_standing_orders", store)
+        sync.sync("L1", [_bank_row(task="ID_33")])
+        got = sync.sync("L1", [_bank_row(task="ID_34")])
+        self.assertEqual((got["created"], got["confirmed"], got["ended"]),
+                         (0, 1, 0))
+        self.assertEqual(len(store["Kefiya Standing Order"]), 1)
+        self.assertEqual(store["Kefiya Standing Order"][0]["bank_task_id"],
+                         "ID_34")
+
+    def test_copies_filed_earlier_end_one_stays(self):
+        def copy(name, task, seen):
+            return {"name": name, "status": "Active",
+                    "execution_mode": "Bank", "bank_account": "ACC-1",
+                    "amount": 600.0, "day_of_month": 5,
+                    "counterparty_iban": IBAN_A, "purpose": "Pflege",
+                    "bank_task_id": task, "bank_seen_on": seen}
+        store = self.store([copy("KSO-1", "ID_33", "2026-11-01"),
+                            copy("KSO-2", "ID_34", "2026-11-30"),
+                            copy("KSO-3", "ID_35", "2026-12-01")])
+        sync = self.load("kefiya.utils.bank_standing_orders", store)
+        got = sync.sync("L1", [_bank_row(task="ID_36")])
+        self.assertEqual((got["created"], got["confirmed"], got["ended"]),
+                         (0, 1, 2))
+        status = {o["name"]: o["status"]
+                  for o in store["Kefiya Standing Order"]}
+        self.assertEqual(status, {"KSO-1": "Ended", "KSO-2": "Ended",
+                                  "KSO-3": "Active"})
+
+    def test_two_orders_same_amount_same_day_stay_two(self):
+        """Same IBAN, amount and day -- told apart by their text."""
+        store = self.store([])
+        sync = self.load("kefiya.utils.bank_standing_orders", store)
+        rows = [dict(_bank_row(task="A1"), purpose="//11 Beispiel"),
+                dict(_bank_row(task="B1"), purpose="//22 Beispiel")]
+        sync.sync("L1", rows)
+        rows = [dict(_bank_row(task="A2"), purpose="//11 Beispiel"),
+                dict(_bank_row(task="B2"), purpose="//22 Beispiel")]
+        got = sync.sync("L1", rows)
+        self.assertEqual((got["created"], got["confirmed"], got["ended"]),
+                         (0, 2, 0))
+        self.assertEqual(len(store["Kefiya Standing Order"]), 2)
+
     def test_one_the_bank_never_listed_is_left_alone(self):
         """Typed in by hand, never reported: not the bank's to end."""
         store = self.store([{

@@ -335,17 +335,62 @@ def standing_order_values(row):
     }, None
 
 
+def same_purpose(a, b):
+    """The same remittance text, give or take spacing and case."""
+    return " ".join(str(a or "").split()).casefold() == \
+        " ".join(str(b or "").split()).casefold()
+
+
 def same_order(values, existing):
     """Is the bank's order the one already on file?
 
-    The bank's order identifier decides where both have it. Without one:
-    same IBAN, same amount to the cent, same day.
+    The bank's order identifier decides where both have the same one.
+    Otherwise: same IBAN, same amount to the cent, same day -- and, where
+    both carry a remittance text, the same text.
+
+    Why the identifier cannot decide alone: a Volksbank reports the same
+    standing order with a new identifier on later fetches (``..._33``,
+    ``_34``, ``_35``). Every fetch then filed it anew, the old copies stayed
+    active, and the forecast counted one payment three times (02.12.2026). And why the
+    text is needed then: two orders of the same amount to the same IBAN on
+    the same day exist -- the remittance text is what tells them apart.
     """
-    if values.get("bank_task_id") and existing.get("bank_task_id"):
-        return values["bank_task_id"] == existing["bank_task_id"]
+    if values.get("bank_task_id") and existing.get("bank_task_id") and \
+            values["bank_task_id"] == existing["bank_task_id"]:
+        return True
     iban = "".join((existing.get("counterparty_iban") or "").split()).upper()
-    return (iban == values["counterparty_iban"]
+    if not (iban == values["counterparty_iban"]
             and abs(float(existing.get("amount") or 0)
                     - values["amount"]) < 0.005
             and int(existing.get("day_of_month") or 0)
-            == values["day_of_month"])
+            == values["day_of_month"]):
+        return False
+    mine, theirs = values.get("purpose"), existing.get("purpose")
+    if values.get("bank_task_id") and existing.get("bank_task_id"):
+        # Different identifiers: only the text can say it is the same order.
+        return bool(mine) and bool(theirs) and same_purpose(mine, theirs)
+    if mine and theirs:
+        return same_purpose(mine, theirs)
+    return True
+
+
+def pick_on_file(values, on_file, taken=()):
+    """The record on file that is this bank order, or None.
+
+    Records already claimed by another order of the same reply are skipped,
+    so two identical orders map to two records. Of several candidates the
+    one with the bank's current identifier wins, then the one the bank
+    reported last -- the copies left behind are not reported again and end.
+    """
+    candidates = [o for o in on_file
+                  if o.get("name") not in taken and same_order(values, o)]
+    if not candidates:
+        return None
+    task_id = values.get("bank_task_id")
+
+    def rank(order):
+        return (bool(task_id) and order.get("bank_task_id") == task_id,
+                str(order.get("bank_seen_on") or ""),
+                str(order.get("name") or ""))
+
+    return max(candidates, key=rank)

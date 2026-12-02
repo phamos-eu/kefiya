@@ -128,12 +128,30 @@ def same_payment(higher, lower, max_days=MAX_DAYS):
     return bool(mine) and mine in _ibans(lower)
 
 
+def _purpose(row):
+    return " ".join(str(row.get("purpose") or "").split()).casefold()
+
+
+def _by_purpose(row, candidates):
+    """The candidates with the same remittance text as ``row``.
+
+    The tie-break where amount, IBAN and date leave more than one: two
+    standing orders of the same amount to the same IBAN on the same day
+    differ only in their text (02.12.2026). Without a text on ``row`` nothing is
+    narrowed down.
+    """
+    mine = _purpose(row)
+    if not mine:
+        return []
+    return [c for c in candidates if _purpose(c) == mine]
+
+
 def decide(rows, max_days=MAX_DAYS):
     """Which open lines are superseded, and by which.
 
     :param rows: forecast lines as dicts -- name, source_kind, from_bank,
         status, bank_account, direction, expected_amount, due_date,
-        counterparty_iban, optional party_ibans
+        counterparty_iban, optional party_ibans and purpose
     :return: {"supersede": [(lower_name, higher_name)],
               "ambiguous": [(higher_name, [candidate names])]}
     """
@@ -166,15 +184,25 @@ def decide(rows, max_days=MAX_DAYS):
         # not yet replaced is the invoice's business, not the bank's.
         top = max(c["stage"] for c in candidates)
         nearest = [c for c in candidates if c["stage"] == top]
+        if len(nearest) > 1:
+            same_text = _by_purpose(higher, nearest)
+            if len(same_text) == 1:
+                nearest = same_text
         if len(nearest) == 1:
             chosen.setdefault(nearest[0]["name"], []).append(higher["name"])
         else:
             ambiguous.append((higher["name"],
                               sorted(c["name"] for c in nearest)))
 
+    by_name = {r["name"]: r for r in open_rows}
     supersede = []
     for lower_name in sorted(chosen):
         highers = chosen[lower_name]
+        if len(highers) > 1:
+            same_text = _by_purpose(by_name[lower_name],
+                                    [by_name[h] for h in highers])
+            if len(same_text) == 1:
+                highers = [same_text[0]["name"]]
         if len(highers) == 1:
             supersede.append((lower_name, highers[0]))
         else:

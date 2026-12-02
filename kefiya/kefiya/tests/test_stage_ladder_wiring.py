@@ -112,10 +112,17 @@ def _fake_frappe(tables):
     fake.db = _FakeDB(tables)
 
     def get_all(doctype, filters=None, fields=None, **kwargs):
+        # Only the fields asked for, as frappe returns them: a field the
+        # code forgets to ask for is missing here as it is on the site.
+        plain = fields and all(isinstance(f, str) and f.isidentifier()
+                               for f in fields)
         out = []
         for row in tables.get(doctype, []):
             if _matches(row, filters):
-                out.append(_Row(row))
+                if plain:
+                    out.append(_Row({f: row.get(f) for f in fields}))
+                else:
+                    out.append(_Row(row))
         return out
 
     fake.get_all = get_all
@@ -186,6 +193,26 @@ class TestTheLadderWrites(_WithFakeFrappe):
             {"status": "Cancelled",
              "cancellation_reason": "Superseded by higher stage",
              "superseded_by": "bank-1"})])
+
+    def test_two_orders_of_one_amount_told_apart_by_their_text(self):
+        """02.12.2026: two standing orders of the same amount to the same
+        IBAN on the same day, planned and reported. The ladder has to read
+        the remittance text to pair them; without it all four stayed."""
+        rows = [_line("KSO-11", "Bank Standing Order", "2027-01-02",
+                      purpose="//11 Beispiel"),
+                _line("KSO-22", "Bank Standing Order", "2027-01-02",
+                      purpose="//22 Beispiel"),
+                _line("bank-11", "Bank Standing Order", "2027-01-02",
+                      from_bank=1, purpose="//11 Beispiel"),
+                _line("bank-22", "Bank Standing Order", "2027-01-02",
+                      from_bank=1, purpose="//22 Beispiel")]
+        pp = self.load({"Kefiya Planned Payment": rows})
+        got = pp.apply_stage_ladder()
+        self.assertEqual(got["superseded"], 2)
+        self.assertEqual(
+            sorted((name, values["superseded_by"])
+                   for _dt, name, values in self.fake.db.writes),
+            [("KSO-11", "bank-11"), ("KSO-22", "bank-22")])
 
     def test_only_status_reason_and_link_are_written(self):
         rows = [_line("PI-1", "Purchase Invoice", "2026-11-10", iban=None,
