@@ -112,6 +112,8 @@ class BankAccountController:
                 if allow_shared_iban else None
             )
 
+            created_new_account = False
+
             if allow_shared_iban and existing_account_for_iban:
                 # Another party already owns a Bank Account on this IBAN:
                 # attach this party to it instead of creating a duplicate
@@ -126,6 +128,7 @@ class BankAccountController:
                     ignore_permissions=ignore_permissions
                 )
                 newBankAccount.insert(ignore_permissions)
+                created_new_account = True
                 if allow_shared_iban:
                     add_party_to_bank_account(
                         newBankAccount, payment_doc.get('party_type'), payment_doc.get('party')
@@ -147,6 +150,18 @@ class BankAccountController:
             transaction_filters = {'bank_party_iban': IBANValue, 'party': ''}
             if allow_shared_iban:
                 transaction_filters['bank_party_name'] = payment_doc.get('bank_party_name')
+
+            # Customer and Supplier can share the exact same counterparty
+            # name (e.g. a credit note refund going back the other way), so
+            # also match the transaction's direction to the party type being
+            # assigned - an incoming deposit shouldn't claim an outgoing
+            # withdrawal meant for the other party, or vice versa.
+            party_type = payment_doc.get('party_type')
+            if party_type == 'Customer':
+                transaction_filters['deposit'] = ['>', 0]
+            elif party_type == 'Supplier':
+                transaction_filters['withdrawal'] = ['>', 0]
+
             bank_transactions = frappe.get_all('Bank Transaction', filters=transaction_filters)
 
             for bank_transaction in bank_transactions:
@@ -159,7 +174,10 @@ class BankAccountController:
             bank_account_name = newBankAccount.name
             bank_account_link = f'<a href="bank-account/{bank_account_name}">{bank_account_name}</a>'
 
-            frappe.msgprint(_("Successfully created Bank Account: {0}").format(bank_account_link))
+            if created_new_account:
+                frappe.msgprint(_("Successfully created Bank Account: {0}").format(bank_account_link))
+            else:
+                frappe.msgprint(_("Party attached to existing Bank Account: {0}").format(bank_account_link))
             return {"bankAccount": newBankAccount, "status": True}
             
         except Exception as e:
@@ -209,7 +227,7 @@ def has_page_permission(page_name):
         return False
 
 
-def _get_parties_table_fieldname(bank_account_meta):
+def get_parties_table_fieldname(bank_account_meta):
     """Return the fieldname of a Bank Account child table meant to hold
     several Customer/Supplier parties (e.g. becharged's "Parties" grid), or
     None if the site has no such customization.
@@ -233,7 +251,7 @@ def add_party_to_bank_account(bank_account_doc, party_type, party):
         return
 
     meta = frappe.get_meta("Bank Account")
-    table_fieldname = _get_parties_table_fieldname(meta)
+    table_fieldname = get_parties_table_fieldname(meta)
 
     if table_fieldname:
         child_meta = frappe.get_meta(meta.get_field(table_fieldname).options)
