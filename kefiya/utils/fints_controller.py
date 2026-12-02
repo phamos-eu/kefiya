@@ -31,6 +31,7 @@ from .auto_reconcile import run_after_import
 from .assign_payment_controller import AssignmentController
 from kefiya.utils import accepted_payee
 from kefiya.utils import camt_shape, fints_state_fields, gateway_session
+from kefiya.utils import fints_bank_quirks
 from kefiya.utils import fints_vop
 from kefiya.utils import fints_vop_client
 from kefiya.utils import login_siblings
@@ -598,6 +599,10 @@ class FinTSController(TanSession):
             # The library's own class, unless this is the one release the
             # missing VoP branch was written against. See fints_vop_client.
             client_class = fints_vop_client.client_class() or FinTS3PinTanClient
+            # What single banks do differently (Consorsbank's signature
+            # header, login release and two-step reads). Every other bank
+            # gets exactly the class above. See fints_bank_quirks.
+            client_class = fints_bank_quirks.with_bank_quirks(client_class)
             self.fints_connection = client_class(
                 self.kefiya_login.blz,
                 self.kefiya_login.fints_login,
