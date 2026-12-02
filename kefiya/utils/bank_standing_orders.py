@@ -37,6 +37,26 @@ DOCTYPE = "Kefiya Standing Order"
 LOG_TITLE = "Kefiya: standing order kept here AND at the bank"
 
 
+def bank_seen_dates(names):
+    """{name: bank_seen_on} for the given orders, read with SQL.
+
+    Not through get_all or get_list: both drop every requested field whose
+    name contains "_seen" -- silently, without an error, the row simply comes
+    back without it (measured 02.12.2026 on the instance). For sync() below
+    that meant: no order on file ever had a bank_seen_on, so the loop that
+    ends an order the bank no longer reports skipped every one of them. The
+    copies a bank files under a new identifier on each read stayed active
+    and the forecast counted one payment two and three times.
+    """
+    names = sorted({n for n in names or () if n})
+    if not names:
+        return {}
+    rows = frappe.db.sql(
+        "select name, bank_seen_on from `tab{0}` where name in %(names)s"
+        .format(DOCTYPE), {"names": tuple(names)}, as_dict=True)
+    return {r["name"]: r["bank_seen_on"] for r in rows}
+
+
 def sync(kefiya_login, rows):
     """Bring the bank's standing orders for one login onto file.
 
@@ -60,8 +80,11 @@ def sync(kefiya_login, rows):
                  "status": ("not in", ["Ended", "Rejected"])},
         fields=["name", "status", "execution_mode", "amount",
                 "counterparty_iban", "day_of_month", "bank_task_id",
-                "bank_seen_on", "purpose"],
+                "purpose"],
         limit_page_length=0)]
+    seen_on = bank_seen_dates([o["name"] for o in on_file])
+    for order in on_file:
+        order["bank_seen_on"] = seen_on.get(order["name"])
 
     out = {"created": 0, "confirmed": 0, "ended": 0, "skipped": {},
            "conflicts": []}

@@ -91,7 +91,18 @@ def _fake(store):
     fake.log_error = lambda title=None, message=None: fake.logs.append(title)
 
     def get_all(doctype, filters=None, fields=None, **kwargs):
-        return [dict(r) for r in store.get(doctype, []) if _match(r, filters)]
+        # As frappe does: a requested field named *_seen* is dropped without
+        # a word (measured 02.12.2026). The stand-in that returned it is
+        # how the ending of reported orders passed here and never ran there.
+        return [{k: v for k, v in r.items() if "_seen" not in k}
+                for r in store.get(doctype, []) if _match(r, filters)]
+
+    def sql(query, values=None, as_dict=False, **kwargs):
+        assert "bank_seen_on" in query and "name in %(names)s" in query
+        doctype = query.split("`tab")[1].split("`")[0]
+        wanted = set((values or {}).get("names") or ())
+        return [{"name": r["name"], "bank_seen_on": r.get("bank_seen_on")}
+                for r in store.get(doctype, []) if r["name"] in wanted]
 
     def get_doc(values, name=None):
         if name is None:
@@ -116,7 +127,8 @@ def _fake(store):
     fake.get_all = get_all
     fake.get_list = get_all
     fake.get_doc = get_doc
-    fake.db = types.SimpleNamespace(get_value=get_value, set_value=set_value)
+    fake.db = types.SimpleNamespace(get_value=get_value, set_value=set_value,
+                                    sql=sql)
     return fake, utils
 
 
