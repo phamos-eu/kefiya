@@ -28,6 +28,10 @@ kefiya.hub.FintsSession = class FintsSession {
 	 * (Frappe has already shown its message then).
 	 */
 	run(call_opts) {
+		// A new run, a new log -- in the one session window, opened right
+		// away so whatever comes, comes into it (02.12.2026).
+		kefiya.progress.reset();
+		kefiya.progress.update(__("Bank connection"), 0, this.kefiya_login);
 		this.start();
 		return new Promise((resolve) => {
 			frappe.call({
@@ -81,16 +85,11 @@ kefiya.hub.FintsSession = class FintsSession {
 	report(data) {
 		if (this.on_progress) {
 			this.on_progress(data);
-		} else if (data.progress >= 100) {
-			const dialog = frappe.cur_progress;
-			frappe.hide_progress();
-			// Bootstrap ignores hide() while the dialog still fades in, which
-			// leaves it on screen (same fix as kefiya.interactive.finish_progress)
-			if (dialog) {
-				dialog.$wrapper.one("shown.bs.modal", () => dialog.$wrapper.modal("hide"));
-			}
 		} else {
-			frappe.show_progress(__("Bank connection"), data.progress, 100, data.message);
+			// The session window: one line per step, and it stays open at
+			// the end so the log can be read. frappe.show_progress opened a
+			// window of its own under every message and TAN box.
+			kefiya.progress.update(data.message, data.progress, this.kefiya_login);
 		}
 	}
 

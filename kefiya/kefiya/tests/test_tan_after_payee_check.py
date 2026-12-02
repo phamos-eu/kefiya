@@ -73,7 +73,7 @@ class TestTheAnswerMarksTheOrder(unittest.TestCase):
         self.assertIn("transfer_names: JSON.stringify(transfer.names", answer)
 
     def test_it_is_chosen_before_the_general_resolve(self):
-        box = self.prompt.split("var dialog = frappe.prompt(fields")[1]
+        box = self.prompt.split("var dialog = kefiya.progress.prompt(fields")[1]
         self.assertLess(box.index("answerTransferTan(transfer"),
                         box.index("resolve_tan_interaction"))
 

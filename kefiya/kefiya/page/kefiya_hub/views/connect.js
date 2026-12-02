@@ -140,29 +140,25 @@ kefiya.hub.register_view(
 				return;
 			}
 			const current = (hub.data.logins.find((l) => l.name === name) || {}).account_iban;
-			const dialog = new frappe.ui.Dialog({
-				title: __("Choose Bank Account"),
-				fields: [
-					{
-						fieldtype: "Select",
-						fieldname: "account_iban",
-						label: __("Account IBAN"),
-						options: ibans,
-						default: ibans.includes(current) ? current : ibans[0],
-						reqd: 1,
-					},
-				],
-				primary_action_label: __("Save"),
-				primary_action: async (values) => {
-					await frappe.db.set_value("Kefiya Login", name, {
-						account_iban: values.account_iban,
-						iban_list: JSON.stringify(ibans),
-					});
-					dialog.hide();
-					hub.refresh();
+			// In the session window, below its log (02.12.2026).
+			kefiya.progress.prompt([
+				{
+					fieldtype: "Select",
+					fieldname: "account_iban",
+					label: __("Account IBAN"),
+					options: ibans,
+					default: ibans.includes(current) ? current : ibans[0],
+					reqd: 1,
 				},
-			});
-			dialog.show();
+			], async (values, dialog) => {
+				await frappe.db.set_value("Kefiya Login", name, {
+					account_iban: values.account_iban,
+					iban_list: JSON.stringify(ibans),
+				});
+				dialog.hide();
+				kefiya.progress.note(__("Account saved: {0}", [values.account_iban]));
+				hub.refresh();
+			}, __("Choose Bank Account"), { primary_label: __("Save"), keep_open: true });
 		}
 
 		reset_connection(name, hub) {
