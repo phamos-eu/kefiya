@@ -52,7 +52,7 @@ class TestTheBoxNeverResolvesATransfer(unittest.TestCase):
 
     def setUp(self):
         source = _js("tan_prompt.js")
-        self.submit = _between(source, "var dialog = frappe.prompt(fields,",
+        self.submit = _between(source, "var dialog = kefiya.progress.prompt(fields,",
                                '"kefiya.utils.client.resolve_tan_interaction"')
 
     def test_a_typed_tan_goes_to_send_transfer_tan(self):

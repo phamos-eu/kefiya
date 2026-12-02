@@ -183,11 +183,9 @@ kefiya.interactive = {
 			kefiya.interactive.stop_following(frm);
 
 			await kefiya.interactive.enqueueUpdate(() => {
-				// Step out of the way for the TAN prompt, but keep the session
-				// log: hide() retains the entries and the next update()
-				// restores the window with its history intact.
+				// The TAN prompt asks inside the session window, below the
+				// log (02.12.2026) -- the window stays, nothing stacks.
 				kefiya.progress.update(title, 0);
-				kefiya.progress.hide();
 			});
 
 			// A transfer's box answers for the order, not for the login.
