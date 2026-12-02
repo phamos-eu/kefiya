@@ -1512,7 +1512,15 @@ class FinTSController(TanSession):
         never produces a code to type in, so asking for "the TAN" there sends
         the user looking for something that does not exist.
         """
-        response = self._get_transactions_raw(account, start_date, end_date)
+        # The bank traffic of the statement request, written to the Error Log
+        # if it fails -- as the account load and the sign-in already do. On
+        # 02.12.2026 a Consorsbank fetch failed three times with python-fints'
+        # "could not fetch BPD", which the library writes for EVERY 9010, and
+        # the log held neither what was sent nor what the bank had said.
+        with log_bank_traffic_on_error(
+                self.fints_connection,
+                _("Kefiya: Could not fetch transactions")):
+            response = self._get_transactions_raw(account, start_date, end_date)
 
         if not isinstance(response, NeedTANResponse):
             return response

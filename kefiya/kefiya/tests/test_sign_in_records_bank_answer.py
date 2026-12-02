@@ -38,5 +38,19 @@ class TestTheTanSetupIsRecorded(unittest.TestCase):
         self.assertIn("if tan_ready is False:", after)
 
 
+class TestTheStatementRequestIsRecorded(unittest.TestCase):
+    """02.12.2026: a Consorsbank statement fetch failed three times with
+    "could not fetch BPD" and nothing of the bank's answer in the log."""
+
+    def test_the_raw_fetch_runs_inside_the_recorder(self):
+        with open(CONTROLLER, encoding="utf-8") as handle:
+            source = handle.read()
+        body = source.split("def _get_transactions_checked(")[1].split("\n    def ")[0]
+        recorder = body.index('_("Kefiya: Could not fetch transactions")):')
+        call = body.index("response = self._get_transactions_raw(account, start_date, end_date)")
+        self.assertLess(recorder, call)
+        self.assertNotIn("\n\n", body[recorder:call])
+
+
 if __name__ == "__main__":
     unittest.main()
