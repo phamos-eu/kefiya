@@ -350,7 +350,24 @@ class FinTSController(TanSession):
             self.__init_fints_connection()
 
             # If state is new and did not setup tan requirements, init tan mode (and probably ask user for mode and medium).
-            if self.__init_tan_mode(tan_mode, tan_medium, tan) is False:
+            #
+            # This is the first message that reaches the bank on a fresh
+            # connection, and python-fints turns EVERY 9xxx answer to a dialog
+            # that is not yet open into FinTSClientPINError -- "PIN wrong?".
+            # Without the bank traffic the user only read "Login Failed",
+            # whatever the bank had actually said: a Consorsbank access was
+            # tried three times with two login names, with nothing in the
+            # Error Log to tell which part the bank refused. Record the
+            # traffic here as well, and show the bank's own answer.
+            error_log = frappe._dict()
+            try:
+                with log_bank_traffic_on_error(
+                        self.fints_connection,
+                        _("Kefiya: Could not sign in")) as error_log:
+                    tan_ready = self.__init_tan_mode(tan_mode, tan_medium, tan)
+            except LOGIN_ERRORS as e:
+                throw_login_rejected(self.name, e, error_log)
+            if tan_ready is False:
                 raise TanInteractionRequired()
 
             # What became of a parked release, in one word -- see release_outcome.

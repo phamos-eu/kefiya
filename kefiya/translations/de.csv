@@ -484,6 +484,7 @@ Error Log,Fehlerprotokoll
 "If the From Date is more than 90 days ago, choose a later one.","Liegt das Startdatum mehr als 90 Tage zurück, wählen Sie ein späteres."
 Kefiya: Could not fetch transactions,Kefiya: Umsätze konnten nicht abgerufen werden
 Kefiya: Could not load accounts,Kefiya: Konten konnten nicht geladen werden
+Kefiya: Could not sign in,Kefiya: Anmeldung bei der Bank fehlgeschlagen
 Login Failed,Anmeldung fehlgeschlagen
 TAN Required,TAN erforderlich
 The bank traffic was saved in the {0}.,Der Datenverkehr mit der Bank wurde im {0} gespeichert.
