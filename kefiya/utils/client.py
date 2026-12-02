@@ -239,18 +239,84 @@ def start_fetch_group(logins, user_scope=None):
                               throw=True)
 
     run = frappe.generate_hash(length=12)
-    frappe.enqueue(
-        "kefiya.utils.client.fetch_group",
-        queue="long",
-        # An access with thirty accounts and a bank in no hurry. The default
-        # 300s killed the run somewhere in the middle, leaving the accounts
-        # behind it looking like failures.
-        timeout=3600,
-        logins=ordered,
-        user_scope=user_scope,
-        run=run,
-    )
+
+    # One run per access at a time, decided on the server. The browser's own
+    # guard (run.busy) lives in the page and is gone after a reload or in a
+    # second tab, while the worker of the first run goes on for minutes. On
+    # 02.12.2026 a reload after a deploy started the collective fetch a second
+    # time two minutes into the first: every account was fetched twice, side
+    # by side, and eleven Volksbank and Sparkasse accounts ended on
+    # "Deadlock found" while both runs wrote the same logins.
+    busy = _claim_fetch(ordered, run)
+    if busy:
+        frappe.throw(
+            _("An account fetch is already running for: {0}. Wait until it"
+              " has finished, then start again.").format(", ".join(busy)),
+            title=_("Fetch already running"))
+
+    try:
+        frappe.enqueue(
+            "kefiya.utils.client.fetch_group",
+            queue="long",
+            # An access with thirty accounts and a bank in no hurry. The default
+            # 300s killed the run somewhere in the middle, leaving the accounts
+            # behind it looking like failures.
+            timeout=3600,
+            logins=ordered,
+            user_scope=user_scope,
+            run=run,
+        )
+    except Exception:
+        # Not queued, so nothing will ever release it.
+        _release_fetch(ordered, run)
+        raise
     return {"run": run, "logins": ordered}
+
+
+#: How long a claimed access stays claimed at most: the job's limit in
+#: start_fetch_group (3600 s) and a margin. A worker that is killed cannot
+#: release it; the claim then runs out instead of blocking the access for good.
+FETCH_LOCK_SECONDS = 3600 + 300
+
+
+def _fetch_lock_key(login):
+    return "kefiya:fetch_running:{0}".format(login)
+
+
+def _claim_fetch(logins, run):
+    """Claim every login for this run -- all of them or none.
+
+    SET NX EX decides and claims in one step, as _claim_send_lock does for a
+    send: a read followed by a write would let two clicks both find the
+    access free.
+
+    :return: the logins another run holds; empty when this run has them all
+    """
+    cache = frappe.cache()
+    claimed, busy = [], []
+    for name in logins:
+        if cache.set(cache.make_key(_fetch_lock_key(name)), run,
+                     ex=FETCH_LOCK_SECONDS, nx=True):
+            claimed.append(name)
+        else:
+            busy.append(name)
+    if busy:
+        _release_fetch(claimed, run)
+    return busy
+
+
+def _release_fetch(logins, run):
+    """Give back what this run claimed -- and only that.
+
+    A claim that has run out may meanwhile belong to a newer run; deleting it
+    would let a third one in beside it.
+    """
+    cache = frappe.cache()
+    for name in logins:
+        key = cache.make_key(_fetch_lock_key(name))
+        held = cache.get(key)
+        if held is not None and frappe.safe_decode(held) == run:
+            cache.delete(key)
 
 
 @frappe.whitelist()
@@ -297,66 +363,73 @@ def fetch_group(logins, user_scope=None, run=None):
 
     results = {}
     failed = {}
+
     held = None
 
-    with _fetch_session(ordered):
-        for name in ordered:
-            # The bank is waiting for a release on an earlier account of this
-            # same access, and the access holds ONE dialog: fetching on would
-            # open a second and overwrite the parked challenge, so the release
-            # the user gives would belong to a dialog that no longer exists.
-            if held:
-                results[name] = _not_attempted(held)
-                _say(run, name, results[name])
-                continue
+    try:
+        with _fetch_session(ordered):
+            for name in ordered:
+                # The bank is waiting for a release on an earlier account of this
+                # same access, and the access holds ONE dialog: fetching on would
+                # open a second and overwrite the parked challenge, so the release
+                # the user gives would belong to a dialog that no longer exists.
+                if held:
+                    results[name] = _not_attempted(held)
+                    _say(run, name, results[name])
+                    continue
 
-            # Hat das vorige Konto eine Freigabe gekostet, bekommt der Nutzer
-            # Luft, bevor dieses die naechste verlangt. Ohne das folgte die
-            # naechste Anfrage in der Sekunde der vorigen Freigabe -- am
-            # 28.09.2026 zwoelf Sekunden nach der letzten, waehrend das
-            # Telefon noch in der Hand lag. Siehe release_pacing; ohne
-            # Freigabe im Lauf ist die Wartezeit null und hier passiert
-            # nichts.
-            luft = release_pacing.seconds_to_wait(release_pacing.last_release())
-            if luft > 0:
-                time.sleep(luft)
+                # Hat das vorige Konto eine Freigabe gekostet, bekommt der Nutzer
+                # Luft, bevor dieses die naechste verlangt. Ohne das folgte die
+                # naechste Anfrage in der Sekunde der vorigen Freigabe -- am
+                # 28.09.2026 zwoelf Sekunden nach der letzten, waehrend das
+                # Telefon noch in der Hand lag. Siehe release_pacing; ohne
+                # Freigabe im Lauf ist die Wartezeit null und hier passiert
+                # nichts.
+                luft = release_pacing.seconds_to_wait(release_pacing.last_release())
+                if luft > 0:
+                    time.sleep(luft)
 
-            try:
-                results[name] = fetch_all(name, user_scope)
-                if results[name].get("tan_required"):
-                    held = name
-                _say(run, name, results[name])
-            except Exception as exc:
-                failed[name] = str(exc)
-                _say(run, name, None, str(exc))
-                # Discard this login's partial work before moving on. Without
-                # it the next successful login commits the failed one's leftovers
-                # too -- an empty draft Kefiya Import and half-written login
-                # state. The scheduler solves the same problem the same way in
-                # _recover_from_failed_login; the rollback drops the Error Log
-                # as well, hence the explicit commit after it.
                 try:
-                    frappe.db.rollback()
-                except Exception:
-                    pass
-                frappe.log_error(
-                    title="Kefiya fetch_group: {0}".format(name)[:140],
-                    message=frappe.get_traceback(),
-                    reference_doctype="Kefiya Login",
-                    reference_name=name,
-                )
-                try:
-                    frappe.db.commit()
-                except Exception:
-                    pass
+                    results[name] = fetch_all(name, user_scope)
+                    if results[name].get("tan_required"):
+                        held = name
+                    _say(run, name, results[name])
+                except Exception as exc:
+                    failed[name] = str(exc)
+                    _say(run, name, None, str(exc))
+                    # Discard this login's partial work before moving on. Without
+                    # it the next successful login commits the failed one's leftovers
+                    # too -- an empty draft Kefiya Import and half-written login
+                    # state. The scheduler solves the same problem the same way in
+                    # _recover_from_failed_login; the rollback drops the Error Log
+                    # as well, hence the explicit commit after it.
+                    try:
+                        frappe.db.rollback()
+                    except Exception:
+                        pass
+                    frappe.log_error(
+                        title="Kefiya fetch_group: {0}".format(name)[:140],
+                        message=frappe.get_traceback(),
+                        reference_doctype="Kefiya Login",
+                        reference_name=name,
+                    )
+                    try:
+                        frappe.db.commit()
+                    except Exception:
+                        pass
 
-    if run:
-        frappe.publish_realtime(
-            "kefiya_fetch_group_done",
-            {"run": run, "held": held, "count": len(ordered)},
-            user=frappe.session.user)
+        if run:
+            frappe.publish_realtime(
+                "kefiya_fetch_group_done",
+                {"run": run, "held": held, "count": len(ordered)},
+                user=frappe.session.user)
 
-    return {"results": results, "failed": failed}
+        return {"results": results, "failed": failed}
+    finally:
+        # The claim start_fetch_group took for this run, given back however
+        # the run ended. A synchronous caller (no run) claimed nothing.
+        if run:
+            _release_fetch(ordered, run)
 
 
 def _speak_the_users_language():

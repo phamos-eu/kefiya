@@ -734,3 +734,6 @@ not an account of this access,kein Konto dieses Zugangs
 Account saved: {0},Konto gespeichert: {0}
 Bank connection,Bankverbindung
 Choose Bank Account,Bankkonto auswählen
+Sent:,Gesendet:
+Fetch already running,Abruf läuft bereits
+"An account fetch is already running for: {0}. Wait until it has finished, then start again.","Für diese Zugänge läuft bereits ein Kontoabruf: {0}. Bitte warten, bis er fertig ist, dann neu starten."

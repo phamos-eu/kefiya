@@ -2938,7 +2938,22 @@ class FinTSController(TanSession):
             # zurueckgefragt, nicht abgelehnt; das faengt der except-Zweig
             # darueber ab und laesst es unveraendert durch.
             from kefiya.utils import fetch_persistence as _persist
-            _persist.log_failed_fetch(self.kefiya_login.name, note=str(e))
+            # Mit dem, was die Bank zuletzt gesagt hat und worauf. Am
+            # 02.12.2026 stand bei einem Consorsbank-Abruf nur python-fints'
+            # "could not fetch BPD" im Protokoll -- ein Satz, den die
+            # Bibliothek fuer JEDE 9010 schreibt, gleich worauf die Bank sie
+            # bezog. Codes und Segment stehen jetzt daneben.
+            note = str(e)
+            try:
+                connection = getattr(self, "fints_connection", None)
+                if connection is not None:
+                    note += "\n\n" + _("The bank said:") + "\n" \
+                        + fints_vop_client.what_the_bank_said(connection) \
+                        + "\n" + _("Sent:") + " " \
+                        + str(fints_vop_client.what_was_sent(connection))
+            except Exception:
+                pass  # the failure itself must still be logged and thrown
+            _persist.log_failed_fetch(self.kefiya_login.name, note=note)
             frappe.throw(_(
                 "Error parsing transactions<br>{0}"
             ).format(str(e)), frappe.get_traceback())
