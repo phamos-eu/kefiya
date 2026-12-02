@@ -154,6 +154,49 @@ class TestWhenInDoubtBothStay(unittest.TestCase):
                          [("bank1", ["a"]), ("bank2", ["a"])])
 
 
+class TestTheTextTellsThemApart(unittest.TestCase):
+    """02.12.2026: two standing orders of the same amount to the same IBAN on
+    the same day, once as planned from the orders on file and once as the
+    bank reported them. Without the remittance text every line had two
+    candidates, all four stayed, and the forecast counted both payments
+    twice."""
+
+    def test_two_orders_same_amount_same_day(self):
+        got = fs.decide([
+            line("plan-11", "Bank Standing Order", "2027-01-02",
+                 amount=1234.0, purpose="//11 Beispiel Verwaltung"),
+            line("plan-22", "Bank Standing Order", "2027-01-02",
+                 amount=1234.0, purpose="//22 Beispiel Verwaltung"),
+            line("bank-11", "Bank Standing Order", "2027-01-02",
+                 amount=1234.0, from_bank=1, purpose="//11  beispiel verwaltung"),
+            line("bank-22", "Bank Standing Order", "2027-01-02",
+                 amount=1234.0, from_bank=1, purpose="//22 Beispiel Verwaltung"),
+        ])
+        self.assertEqual(sorted(got["supersede"]),
+                         [("plan-11", "bank-11"), ("plan-22", "bank-22")])
+        self.assertEqual(got["ambiguous"], [])
+
+    def test_a_text_that_matches_neither_decides_nothing(self):
+        got = fs.decide([
+            line("a", "Scheduled Transfer", "2026-11-02", purpose="Miete"),
+            line("b", "Scheduled Transfer", "2026-11-04", purpose="Miete"),
+            line("bank", "Scheduled Transfer", "2026-11-03", from_bank=1,
+                 purpose="Miete"),
+        ])
+        self.assertEqual(got["supersede"], [])
+        self.assertEqual(got["ambiguous"], [("bank", ["a", "b"])])
+
+    def test_two_claims_settled_by_the_text(self):
+        got = fs.decide([
+            line("a", "Scheduled Transfer", "2026-11-03", purpose="R 17"),
+            line("bank1", "Scheduled Transfer", "2026-11-02", from_bank=1,
+                 purpose="R 16"),
+            line("bank2", "Scheduled Transfer", "2026-11-04", from_bank=1,
+                 purpose="R 17"),
+        ])
+        self.assertEqual(got["supersede"], [("a", "bank2")])
+
+
 class TestComingBack(unittest.TestCase):
 
     def test_the_bank_dropped_the_order(self):

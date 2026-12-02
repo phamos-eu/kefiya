@@ -623,7 +623,7 @@ def apply_stage_ladder():
         filters={"status": ("in", list(fs.OPEN_STATES))},
         fields=["name", "source_kind", "from_bank", "status", "bank_account",
                 "direction", "expected_amount", "due_date",
-                "counterparty_iban", "party_type", "party"],
+                "counterparty_iban", "party_type", "party", "purpose"],
         limit_page_length=0)
     rows = [dict(r) for r in rows]
     _party_ibans(rows)

@@ -11,7 +11,9 @@ if the pattern detection guessed it from past bookings. The bank's own list
 (HKCDB) is the better source, so after every successful read:
 
   * an order already on file -- same bank identifier, or same account, IBAN,
-    amount and day -- is marked as reported (bank_seen_on, bank_task_id);
+    amount, day and remittance text (bank_held_orders.same_order) -- is
+    marked as reported (bank_seen_on, bank_task_id); copies of it filed
+    earlier are not reported again and end below;
     a detection proposal the bank confirms becomes active;
   * an order not on file is created, active, execution_mode Bank,
     detected_by "bank";
@@ -58,7 +60,7 @@ def sync(kefiya_login, rows):
                  "status": ("not in", ["Ended", "Rejected"])},
         fields=["name", "status", "execution_mode", "amount",
                 "counterparty_iban", "day_of_month", "bank_task_id",
-                "bank_seen_on"],
+                "bank_seen_on", "purpose"],
         limit_page_length=0)]
 
     out = {"created": 0, "confirmed": 0, "ended": 0, "skipped": {},
@@ -70,10 +72,8 @@ def sync(kefiya_login, rows):
             out["skipped"][why] = out["skipped"].get(why, 0) + 1
             continue
 
-        match = [o for o in on_file
-                 if bank_held_orders.same_order(values, o)]
-        if match:
-            order = match[0]
+        order = bank_held_orders.pick_on_file(values, on_file, seen)
+        if order:
             seen.add(order["name"])
             if order["execution_mode"] != "Bank":
                 out["conflicts"].append(order["name"])
@@ -107,7 +107,8 @@ def sync(kefiya_login, rows):
                         "counterparty_iban": values["counterparty_iban"],
                         "day_of_month": values["day_of_month"],
                         "bank_task_id": values.get("bank_task_id"),
-                        "bank_seen_on": today})
+                        "bank_seen_on": today,
+                        "purpose": values.get("purpose")})
         out["created"] += 1
 
     # Reported before, not any more: the order was deleted at the bank.

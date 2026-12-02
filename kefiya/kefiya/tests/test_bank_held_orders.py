@@ -313,5 +313,68 @@ class TestOnFileAsAStandingOrder(unittest.TestCase):
             values, dict(same, bank_task_id="8")))
 
 
+
+class TestTheSameOrderUnderANewIdentifier(unittest.TestCase):
+    """02.12.2026: a Volksbank reported one standing order as ..._33, then
+    _34, then _35. Each fetch filed it anew, the copies stayed active, and
+    the forecast counted one payment three times."""
+
+    VALUES = {"counterparty_iban": "DE89370400440532013000", "amount": 111.11,
+              "day_of_month": 1, "purpose": "Beispiel Verwaltung 5 x 10 EUR",
+              "bank_task_id": "TASK_35"}
+
+    def on_file(self, name, task_id, purpose="Beispiel Verwaltung 5 x 10 EUR",
+                seen="2026-11-01", **extra):
+        row = {"name": name, "counterparty_iban": "DE89370400440532013000",
+               "amount": 111.11, "day_of_month": 1, "purpose": purpose,
+               "bank_task_id": task_id, "bank_seen_on": seen}
+        row.update(extra)
+        return row
+
+    def test_new_identifier_same_order(self):
+        self.assertTrue(orders.same_order(
+            self.VALUES, self.on_file("SO-1", "TASK_33")))
+
+    def test_new_identifier_other_text_is_another_order(self):
+        # Two orders of the same amount to the same IBAN on the same day.
+        self.assertFalse(orders.same_order(
+            self.VALUES, self.on_file("SO-2", "TASK_9", purpose="//99 Beispiel")))
+
+    def test_new_identifier_without_text_is_not_trusted(self):
+        self.assertFalse(orders.same_order(
+            dict(self.VALUES, purpose=None), self.on_file("SO-1", "TASK_33")))
+
+    def test_text_spacing_and_case_do_not_count(self):
+        self.assertTrue(orders.same_purpose(" beispiel  verwaltung ",
+                                            "Beispiel Verwaltung"))
+
+    def test_one_record_is_kept_the_copies_are_not(self):
+        copies = [self.on_file("SO-1", "TASK_33", seen="2026-11-01"),
+                  self.on_file("SO-2", "TASK_34", seen="2026-11-30"),
+                  self.on_file("SO-3", "TASK_35", seen="2026-12-01")]
+        # The bank's current identifier wins.
+        self.assertEqual(orders.pick_on_file(self.VALUES, copies)["name"],
+                         "SO-3")
+        # Without it, the one reported last.
+        self.assertEqual(orders.pick_on_file(
+            dict(self.VALUES, bank_task_id="TASK_36"), copies)["name"],
+            "SO-3")
+        self.assertEqual(orders.pick_on_file(
+            dict(self.VALUES, bank_task_id="TASK_36"), copies[:2])["name"],
+            "SO-2")
+
+    def test_two_identical_orders_keep_two_records(self):
+        copies = [self.on_file("SO-1", "TASK_1"),
+                  self.on_file("SO-2", "TASK_2")]
+        first = orders.pick_on_file(
+            dict(self.VALUES, bank_task_id="TASK_1"), copies)
+        second = orders.pick_on_file(
+            dict(self.VALUES, bank_task_id="TASK_2"), copies, {first["name"]})
+        self.assertEqual((first["name"], second["name"]), ("SO-1", "SO-2"))
+
+    def test_nothing_on_file(self):
+        self.assertIsNone(orders.pick_on_file(self.VALUES, []))
+
+
 if __name__ == "__main__":
     unittest.main()
