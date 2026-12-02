@@ -49,27 +49,41 @@ def is_consorsbank(client):
     return bank_code_of(client) == CONSORSBANK
 
 
-def with_bank_quirks(base):
-    """A subclass of the given client class that knows the quirks above.
-
-    Returns the class unchanged if it cannot be built -- a bank connection
-    must not fail over an optional correction.
-    """
-    try:
-        from fints.client import NeedTANResponse
-        from fints.formals import SecurityMethod, SecurityProfile
-        from fints.security import PinTanTwoStepAuthenticationMechanism
-    except Exception:
-        return base
+try:
+    from fints.formals import SecurityMethod, SecurityProfile
+    from fints.security import PinTanTwoStepAuthenticationMechanism
 
     class SignedAsTwoStep(PinTanTwoStepAuthenticationMechanism):
-        """PIN:2 in the signature header, matching the encryption header."""
+        """PIN:2 in the signature header, matching the encryption header.
+
+        At module level on purpose: a dialog parked for a TAN is pickled
+        together with its signing mechanism (FinTSDialog.pause), and pickle
+        finds a class only by its module path. Defined inside a function it
+        broke exactly that: "Can't pickle local object" -- the bank was
+        waiting for the login release and kefiya could not park the dialog.
+        """
 
         def sign_prepare(self, message):
             super().sign_prepare(message)
             if self.pending_signature is not None:
                 self.pending_signature.security_profile = SecurityProfile(
                     SecurityMethod.PIN, 2)
+except Exception:  # python-fints missing or moved: the library's behaviour
+    SignedAsTwoStep = None
+
+
+def with_bank_quirks(base):
+    """A subclass of the given client class that knows the quirks above.
+
+    Returns the class unchanged if it cannot be built -- a bank connection
+    must not fail over an optional correction.
+    """
+    if SignedAsTwoStep is None:
+        return base
+    try:
+        from fints.client import NeedTANResponse
+    except Exception:
+        return base
 
     def notice_login_release(client, retval):
         """Quirk 2: a release asked for on HKIDN instead of HKTAN."""
