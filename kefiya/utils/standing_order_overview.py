@@ -59,12 +59,19 @@ def overview(scope="current"):
     fields = ["name", "status", "execution_mode", "company", "bank_account",
               "counterparty_name", "counterparty_iban", "purpose", "amount",
               "frequency", "day_of_month", "next_execution_date",
-              "valid_until", "bank_seen_on", "detected_by"]
+              "valid_until", "detected_by"]
     # get_list, not get_all: an order somebody may not read is not counted
     # into a total on the page either.
-    every = frappe.get_list(DOCTYPE, fields=fields,
-                            order_by="next_execution_date asc, name asc",
-                            limit_page_length=0)
+    every = [dict(r) for r in frappe.get_list(
+        DOCTYPE, fields=fields, order_by="next_execution_date asc, name asc",
+        limit_page_length=0)]
+    # Read apart: get_list drops a field named *_seen* without a word, and
+    # every order held by the bank showed "never reported".
+    from kefiya.utils.bank_standing_orders import bank_seen_dates
+
+    seen_on = bank_seen_dates([r["name"] for r in every])
+    for row in every:
+        row["bank_seen_on"] = seen_on.get(row["name"])
 
     counts = {key: 0 for key in SCOPES}
     counts["all"] = len(every)
