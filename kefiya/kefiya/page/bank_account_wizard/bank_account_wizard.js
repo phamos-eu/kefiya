@@ -164,10 +164,16 @@ kefiya.tools.bankWizardRow = class BankWizardRow {
 	}
 
 	make() {
-		this.data.deposit = format_currency(this.data.deposit, this.data.currency);
-		this.data.withdrawal = format_currency(this.data.withdrawal, this.data.currency);
+		// Render formatted copies for display only - this.data is the same
+		// object later handed to the "Create" dialog (iban_tools.js), which
+		// needs the raw numeric deposit/withdrawal to tell an incoming
+		// payment from an outgoing one.
+		const display = Object.assign({}, this.data, {
+			deposit: format_currency(this.data.deposit, this.data.currency),
+			withdrawal: format_currency(this.data.withdrawal, this.data.currency),
+		});
 		$(this.row).append(frappe.render_template("bank_account_wizard_row",
-			this.data));
+			display));
 	}
 
 	bind_events() {
