@@ -33,3 +33,9 @@ class KefiyaPlannedPayment(Document):
         if self.bank_account and not self.company:
             self.company = frappe.db.get_value(
                 "Bank Account", self.bank_account, "company")
+
+    def on_update(self):
+        # A line that stands for a draft order moves the order with it
+        # (02.12.2026: moved here, unchanged in the outgoing payments).
+        from kefiya.utils import forecast_transfer_link
+        forecast_transfer_link.carry_forecast_to_draft(self)

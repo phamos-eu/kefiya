@@ -737,3 +737,6 @@ Choose Bank Account,Bankkonto auswählen
 Sent:,Gesendet:
 Fetch already running,Abruf läuft bereits
 "An account fetch is already running for: {0}. Wait until it has finished, then start again.","Für diese Zugänge läuft bereits ein Kontoabruf: {0}. Bitte warten, bis er fertig ist, dann neu starten."
+"Order {0} is no longer a draft ({1}): only this forecast line was changed, not the order.","Auftrag {0} ist kein Entwurf mehr ({1}): Nur diese Vorschauzeile wurde geändert, nicht der Auftrag."
+"Order {0} holds {1} payments: the amount cannot be put on one of them. Change it in the order.","Auftrag {0} enthält {1} Zahlungen: Der Betrag lässt sich keiner davon zuordnen. Bitte im Auftrag selbst ändern."
+Draft order {0} changed as well.,Entwurf {0} wurde mitgeändert.
