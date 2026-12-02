@@ -70,6 +70,26 @@ class TestSignatureHeader(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FINTS, "python-fints is not installed")
+class TestTheDialogCanBeParked(unittest.TestCase):
+    """A TAN prompt parks the dialog: FinTSDialog.pause pickles its signing."""
+
+    def test_pause_and_resume_keep_pin_2(self):
+        from fints.dialog import FinTSDialog
+
+        client = _client(fints_bank_quirks.CONSORSBANK)
+        dialog = client._new_dialog()
+        dialog.open = True
+        dialog.dialog_id = "TESTDIALOG"
+        blob = dialog.pause()  # raised "Can't pickle local object" before
+        resumed = FinTSDialog.create_resume(client, blob)
+        mechanism = resumed.auth_mechanisms[0]
+        self.assertIsInstance(mechanism, fints_bank_quirks.SignedAsTwoStep)
+        mechanism.sign_prepare(_Message(resumed))
+        self.assertEqual(
+            mechanism.pending_signature.security_profile.security_method_version, 2)
+
+
+@unittest.skipUnless(HAVE_FINTS, "python-fints is not installed")
 class TestTwoStepSegments(unittest.TestCase):
 
     def _need(self, bank_code, seg_type, security_function="901"):
