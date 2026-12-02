@@ -5,6 +5,8 @@ import hashlib
 import frappe
 from frappe import _
 
+from kefiya.utils.bank_account_controller import get_parties_table_fieldname
+
 def make_transaction_id(date, amount, applicant_name, posting_text, purpose):
     """Return the id stored as reference_number to skip already imported MT940 transactions."""
     uniquestr = "{0},{1},{2},{3},{4}".format(
@@ -114,7 +116,9 @@ class ImportBankTransaction:
                     deposit = 0
                     withdrawal = amount
 
-                party, party_type, bank_party_account_number = self.get_bank_account_data(applicant_iban)
+                party, party_type, bank_party_account_number = self.get_bank_account_data(
+                    applicant_iban, applicant_name, party_type
+                )
 
                 # Create Bank Transaction
                 bank_transaction = frappe.get_doc({
@@ -254,7 +258,9 @@ class ImportBankTransaction:
                     withdrawal = amount
 
       
-                party, party_type, bank_party_account_number = self.get_bank_account_data(applicant_iban)         
+                party, party_type, bank_party_account_number = self.get_bank_account_data(
+                    applicant_iban, applicant_name, party_type
+                )
 
                 bank_transaction = frappe.get_doc({
                     'doctype': 'Bank Transaction',
@@ -282,17 +288,76 @@ class ImportBankTransaction:
                 frappe.msgprint("There were some transactions with error. Please, have a look on Error Log.")
 
     @staticmethod
-    def get_bank_account_data(IBAN):
+    def get_bank_account_data(IBAN, applicant_name=None, direction_party_type=None):
+        """Resolve the party for an IBAN, for a newly imported transaction.
+
+        :param applicant_name: the new transaction's counterparty name
+            (bank_party_name). Used to pick between several parties sharing
+            this IBAN by matching against transactions already assigned to
+            one of them.
+        :param direction_party_type: 'Customer' for an incoming payment,
+            'Supplier' for an outgoing one. Customer and Supplier can share
+            the exact same counterparty name (e.g. a refund going back the
+            other way), so this is used to rule out the wrong one first.
+        """
         party, party_type, bank_party_account_number = '', '', ''
         if not IBAN:
             return [party, party_type, bank_party_account_number]
 
-        bank_account_exists = frappe.db.exists('Bank Account', {'iban': IBAN})
-        
-        if bank_account_exists:
-            bank_account_doc = frappe.get_doc('Bank Account', {'iban': IBAN})
-            party = bank_account_doc.party
-            party_type = bank_account_doc.party_type
-            bank_party_account_number = bank_account_doc.bank_account_no
+        account_names = frappe.get_all('Bank Account', filters={'iban': IBAN}, pluck='name')
+        if not account_names:
+            return [party, party_type, bank_party_account_number]
 
+        if not frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
+            bank_account_doc = frappe.get_doc('Bank Account', account_names[0])
+            return [bank_account_doc.party, bank_account_doc.party_type, bank_account_doc.bank_account_no]
+
+        # Shared-IBAN mode: several parties can live on this IBAN, either in
+        # a Bank Account's own party/party_type fields or in a site-
+        # customized multi-party child table (e.g. becharged's "Parties"
+        # grid) - collect every one of them as a candidate.
+        candidates = []
+        table_fieldname = get_parties_table_fieldname(frappe.get_meta('Bank Account'))
+        for name in account_names:
+            bank_account_doc = frappe.get_doc('Bank Account', name)
+            if bank_account_doc.party_type and bank_account_doc.party:
+                candidates.append((
+                    bank_account_doc.party_type, bank_account_doc.party, bank_account_doc.bank_account_no
+                ))
+            if table_fieldname:
+                for row in bank_account_doc.get(table_fieldname):
+                    if row.get('customer'):
+                        candidates.append(('Customer', row.customer, bank_account_doc.bank_account_no))
+                    if row.get('supplier'):
+                        candidates.append(('Supplier', row.supplier, bank_account_doc.bank_account_no))
+
+        seen = set()
+        unique_candidates = []
+        for candidate in candidates:
+            key = candidate[:2]
+            if key not in seen:
+                seen.add(key)
+                unique_candidates.append(candidate)
+
+        if len(unique_candidates) > 1 and direction_party_type:
+            unique_candidates = [c for c in unique_candidates if c[0] == direction_party_type]
+
+        if len(unique_candidates) == 1:
+            party_type, party, bank_party_account_number = unique_candidates[0]
+            return [party, party_type, bank_party_account_number]
+
+        if len(unique_candidates) > 1 and applicant_name:
+            for candidate_party_type, candidate_party, candidate_account_number in unique_candidates:
+                already_matched = frappe.db.exists('Bank Transaction', {
+                    'bank_party_iban': IBAN,
+                    'party_type': candidate_party_type,
+                    'party': candidate_party,
+                    'bank_party_name': applicant_name,
+                })
+                if already_matched:
+                    return [candidate_party, candidate_party_type, candidate_account_number]
+
+        # Ambiguous (several parties, no matching prior transaction) or no
+        # party onboarded yet - leave unassigned so the Bank Account Wizard
+        # can surface it for a human to resolve.
         return [party, party_type, bank_party_account_number]
