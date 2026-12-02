@@ -287,6 +287,11 @@ class KefiyaTransfer(Document):
 
         return company
 
+    def on_update(self):
+        # The order's lines in the forecast follow it (forecast_transfer_link).
+        from kefiya.utils import forecast_transfer_link
+        forecast_transfer_link.carry_transfer_to_forecast(self)
+
     def before_submit(self):
         # Four eyes first: every approval path -- the form, the outbox batch,
         # "Approve and send" -- ends here, so this is the one place the rule
@@ -356,6 +361,10 @@ class KefiyaTransfer(Document):
                 " payment on the day -- or hand the date to the bank as an"
                 " ordinary transfer."
             ).format(frappe.format(self.execution_date, "Date")))
+
+        # A moved date moves the order's line in the forecast too.
+        from kefiya.utils import forecast_transfer_link
+        forecast_transfer_link.carry_transfer_to_forecast(self)
 
     @frappe.whitelist()
     def set_hold(self, on_hold):
