@@ -35,7 +35,8 @@ kefiya.tools.bankWizard = class BankWizard {
 	step_through() {
 		// Open the dialog for each missing account in turn. Submit creates
 		// the account and opens the next one, Skip moves on without creating,
-		// closing the dialog stops.
+		// closing the dialog stops. If the server refuses an account, the
+		// run stops there and says so; the error itself is shown by Frappe.
 		const list = kefiya.tools.bankWizardList;
 		if (!list || !list.ref_items.length) {
 			frappe.show_alert({message: __("No missing bank accounts"), indicator: "green"});
@@ -60,6 +61,12 @@ kefiya.tools.bankWizard = class BankWizard {
 			}, {
 				title: __("Create Bank Account ({0} of {1})", [position, total]),
 				on_skip: next,
+				on_error: () => {
+					frappe.show_alert({
+						message: __("Stopped at {0} of {1}. Fix the problem, then click \"Go Through One by One\" again.", [position, total]),
+						indicator: "red",
+					}, 10);
+				},
 			});
 		};
 		next();
