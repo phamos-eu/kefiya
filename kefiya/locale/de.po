@@ -20,26 +20,17 @@ msgstr "Kefiya Depot"
 msgid "Account Number"
 msgstr "Kontonummer"
 
-msgid "Account Name"
-msgstr "Kontoname"
-
 msgid "Security Holding"
 msgstr "Wertpapierbestand"
 
 msgid "Kefiya Security Holding"
 msgstr "Wertpapierbestand"
 
-msgid "Valuation Date"
-msgstr "Bewertungsdatum"
-
 msgid "Market Value"
 msgstr "Marktwert"
 
 msgid "Price (per unit)"
 msgstr "Kurs (pro Stück)"
-
-msgid "Quantity"
-msgstr "Stückzahl"
 
 msgid "Counterparty"
 msgstr "Gegenpartei"
@@ -67,9 +58,6 @@ msgstr "Terminüberweisung"
 
 msgid "Standing Order"
 msgstr "Dauerauftrag"
-
-msgid "Pending"
-msgstr "Vormerkposten"
 
 msgid "Auto Reconcile After Import"
 msgstr "Automatischer Abgleich nach Import"
@@ -191,9 +179,6 @@ msgstr "Ansicht aktualisieren"
 msgid "Release required, then fetch again"
 msgstr "Freigabe erforderlich, danach erneut abrufen"
 
-msgid "Savings"
-msgstr "Tagesgeld / Sparen"
-
 msgid "Securities"
 msgstr "Depot"
 
@@ -214,9 +199,6 @@ msgstr "Der Kontenabruf wurde abgebrochen."
 
 msgid "This access is excluded from the fetch"
 msgstr "Zugang ist vom Abruf ausgenommen"
-
-msgid "Transactions"
-msgstr "Umsätze"
 
 msgid "Transfer limit"
 msgstr "Tageslimit"
@@ -240,7 +222,7 @@ msgid "nothing delivered"
 msgstr "nichts geliefert"
 
 msgid "reason in the Error Log"
-msgstr "Grund siehe Error Log"
+msgstr "Grund siehe Fehlerprotokoll"
 
 msgid "stopped at statement {0}"
 msgstr "Abbruch bei Auszug {0}"
@@ -295,9 +277,6 @@ msgstr "Turnus noch nicht bestätigt"
 
 msgid "{0} without a readable cycle"
 msgstr "{0} ohne lesbaren Turnus"
-
-msgid "Transfer"
-msgstr "Überweisung"
 
 msgid "Collective transfer"
 msgstr "Sammelüberweisung"
@@ -378,10 +357,10 @@ msgid "The bank does not accept dated orders on this account, so the date is man
 msgstr "Die Bank nimmt auf diesem Konto keine terminierten Aufträge an, deshalb wird der Termin hier verwaltet."
 
 msgid "To an own account, same company"
-msgstr "Auf ein eigenes Konto, selbe Company"
+msgstr "Auf ein eigenes Konto, selbe Gesellschaft"
 
 msgid "To an own account, different company"
-msgstr "Auf ein eigenes Konto, andere Company"
+msgstr "Auf ein eigenes Konto, andere Gesellschaft"
 
 msgid "To another recipient"
 msgstr "An einen anderen Empfänger"
@@ -399,13 +378,13 @@ msgid "That is the account the money is already on. A transfer from an account t
 msgstr "Das ist das Konto, auf dem das Geld schon liegt. Eine Überweisung von einem Konto auf sich selbst ist keine Überweisung."
 
 msgid "{0} belongs to {1}, not to {2}. Use \"To an own account, different company\" -- a payment between two companies is not an internal move and should not look like one."
-msgstr "{0} gehört zu {1}, nicht zu {2}. Nutzen Sie „Auf ein eigenes Konto, andere Company“ — eine Zahlung zwischen zwei Companies ist keine interne Umbuchung und sollte auch nicht so aussehen."
+msgstr "{0} gehört zu {1}, nicht zu {2}. Nutzen Sie „Auf ein eigenes Konto, andere Gesellschaft“ — eine Zahlung zwischen zwei Gesellschaften ist keine interne Umbuchung und sollte auch nicht so aussehen."
 
 msgid "{0} belongs to the same company. Use \"To an own account, same company\"."
-msgstr "{0} gehört zur selben Company. Nutzen Sie „Auf ein eigenes Konto, selbe Company“."
+msgstr "{0} gehört zur selben Gesellschaft. Nutzen Sie „Auf ein eigenes Konto, selbe Gesellschaft“."
 
 msgid "no company"
-msgstr "keiner Company"
+msgstr "keiner Gesellschaft"
 
 msgid "Kefiya Transfer"
 msgstr "Überweisung"
@@ -650,9 +629,6 @@ msgstr "Prüfsumme der Datei (SHA-256)"
 msgid "SHA-256 of the imported file, so the log names exactly what was read."
 msgstr "SHA-256 der eingelesenen Datei, damit das Protokoll genau benennt, was gelesen wurde."
 
-msgid "Payload Count"
-msgstr "Zeilen in der Datei"
-
 msgid "Imported Records"
 msgstr "Eingelesene Buchungen"
 
@@ -719,9 +695,6 @@ msgstr "Erkennungsschlüssel"
 msgid "Detected By"
 msgstr "Erkannt durch"
 
-msgid "Occurrences"
-msgstr "Vorkommen"
-
 msgid "First Seen"
 msgstr "Erstmals gesehen"
 
@@ -747,13 +720,10 @@ msgid "Source Kind"
 msgstr "Herkunft"
 
 msgid "Bank Standing Order"
-msgstr "Dauerauftrag bei der Bank"
+msgstr "Dauerauftrag der Bank"
 
 msgid "Scheduled Debit"
 msgstr "Terminierte Lastschrift"
-
-msgid "Forecast"
-msgstr "Vorschau"
 
 msgid "{0} replaced by a higher stage, {1} back"
 msgstr "{0} durch eine höhere Stufe ersetzt, {1} wieder offen"

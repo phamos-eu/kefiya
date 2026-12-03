@@ -57,12 +57,12 @@ frappe.provide("kefiya");
             return lines;
         }
         if (t.status === "tan_required") {
-            add(__("Transactions"),
+            add(__("Transactions", null, "Kefiya Fetch Log"),
                 x.message || __("Release required, then fetch again"),
                 "err");
             return lines;
         }
-        add(__("Transactions"), __("{0} new", [t.new_count || 0]));
+        add(__("Transactions", null, "Kefiya Fetch Log"), __("{0} new", [t.new_count || 0]));
 
         if (x.account_kind) {
             // The kind is a stable English key in the database -- a Select
@@ -74,7 +74,7 @@ frappe.provide("kefiya");
         // account is. Marked as an error rather than a note: an account that
         // is not money counted as money overstates what can be paid out.
         if (x.ledger_complaint) {
-            add(__("Ledger"), x.ledger_complaint, "err");
+            add(__("Ledger", null, "Kefiya Fetch Log"), x.ledger_complaint, "err");
         }
 
         report(__("Balance"), "balance", function () {
@@ -106,7 +106,7 @@ frappe.provide("kefiya");
             return s;
         });
 
-        report(__("Pending"), "pending_transactions", function () {
+        report(__("Pending", null, "Kefiya Fetch Log"), "pending_transactions", function () {
             var p = x.pending;
             if (!p) return null;
             return __("{0} new, {1} unchanged, {2} settled",
@@ -158,7 +158,7 @@ frappe.provide("kefiya");
         });
 
         // One payment, one line: lines a higher stage replaced.
-        report(__("Forecast"), "forecast_stages", function () {
+        report(__("Forecast", null, "Kefiya Fetch Log"), "forecast_stages", function () {
             var g = x.stages;
             if (!g) return null;
             var txt = __("{0} replaced by a higher stage, {1} back",

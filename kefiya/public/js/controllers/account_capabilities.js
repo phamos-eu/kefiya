@@ -102,7 +102,7 @@ kefiya.capabilities = {
 
 	label: function (capability) {
 		const labels = {
-			transfer: __("Transfer"),
+			transfer: __("Transfer", null, "Kefiya Transfer"),
 			transfer_collective: __("Collective transfer"),
 			scheduled_transfer: __("Scheduled transfer"),
 			scheduled_transfer_collective: __("Scheduled collective transfer"),

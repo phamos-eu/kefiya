@@ -59,7 +59,7 @@ kefiya.OUTBOX_COLUMNS = [
 		sort: function (r) { return Number(r.receipts || 0); },
 	},
 	{
-		key: "note", label: __("Remark"),
+		key: "note", label: __("Remark", null, "Kefiya Transfer"),
 		sort: function (r) { return (r.blocked || "").toLowerCase(); },
 	},
 ];
@@ -150,7 +150,7 @@ kefiya.outbox_confirm_html = function (rows, payer) {
 				+ (item.recipient_bic
 					? line(__("BIC"), esc(item.recipient_bic)) : "")
 				+ line(__("Amount"), money(item.amount))
-				+ line(__("Reference"), esc(item.purpose || "—"))
+				+ line(__("Reference", null, "Kefiya Transfer"), esc(item.purpose || "—"))
 				+ line(__("Execution"), esc(kefiya.execution_sentence(row)))
 				+ line(__("Transfer type"), esc(kefiya.transfer_kind(row)))
 				+ "<div class='zk-cref'>" + esc(row.name)

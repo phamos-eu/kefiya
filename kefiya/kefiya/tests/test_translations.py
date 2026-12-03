@@ -33,6 +33,11 @@ def _rows():
         return [r for r in csv.reader(handle) if r]
 
 
+def _plain_rows():
+    """The rows without a context: these apply to the whole site."""
+    return [r for r in _rows() if len(r) == 2 or not r[2].strip()]
+
+
 def _po_msgids():
     """The sources translated in locale/de.po.
 
@@ -94,6 +99,24 @@ CLAIMED_ELSEWHERE = {"Accounts", "Note", "Failed", "Credentials", "Status",
                      # labels in the send confirmation -- "Paying account" and
                      # "Transfer type" say the same thing and belong to us.
                      "Account", "Type"}
+
+#: Words the framework translates one way and this app means another. They
+#: are translated here only with a context -- the third column of de.csv,
+#: which Frappe looks up as "source:context" for a label of that DocType or a
+#: call like __("Pending", null, "Kefiya Fetch Log"), and nowhere else.
+#:
+#: Without it they were translated for the entire site: "Pending" read
+#: "Vormerkposten" and "Quantity" read "Stückzahl" in every ERPNext form,
+#: "Account Name" changed the chart of accounts and "Fetch From" the
+#: Customize Form dialog, and the instance had to carry records of its own to
+#: undo that. A context in locale/de.po would not do: Frappe 15 also applies
+#: a translation it only has with a context to the plain source.
+CONTEXT_ONLY = {
+    "Pending", "Reference", "Account Name", "Fetch From", "Finished",
+    "Forecast", "Frequency", "Ledger", "Occurrences", "Payload Count",
+    "Quantity", "Remark", "Running", "Savings", "Transactions", "Transfer",
+    "Valuation Date",
+}
 
 
 #: The screens whose JavaScript is covered here as well. The document service
@@ -207,13 +230,17 @@ class TestEveryStringIsTranslated(unittest.TestCase):
             "correctly.")
 
     def test_the_file_has_two_columns_and_no_empty_translation(self):
+        """Two columns -- or three, the third naming the context."""
         for row in _rows():
-            self.assertEqual(len(row), 2, row)
+            self.assertIn(len(row), (2, 3), row)
             self.assertTrue(row[0].strip(), row)
             self.assertTrue(row[1].strip(), row)
+            if len(row) == 3:
+                self.assertTrue(row[2].strip(), row)
 
     def test_no_source_is_translated_twice(self):
-        sources = [r[0] for r in _rows()]
+        """Per context: one source may be translated once for each."""
+        sources = [(r[0], r[2] if len(r) == 3 else "") for r in _rows()]
         duplicates = sorted({s for s in sources if sources.count(s) > 1})
         self.assertEqual(duplicates, [],
                          "One source, two translations -- whichever wins is "
@@ -228,7 +255,7 @@ class TestEveryStringIsTranslated(unittest.TestCase):
         Four of the seven are ERPNext's own words as well, so the duplicate
         would have renamed "Loan" and "Credit Card" across the entire site.
         """
-        both = sorted({r[0] for r in _rows()} & _po_msgids())
+        both = sorted({r[0] for r in _plain_rows()} & _po_msgids())
         self.assertEqual(
             both, [],
             "Translated in locale/de.po already. Remove the row from "
@@ -241,13 +268,26 @@ class TestNoGenericWordIsHijacked(unittest.TestCase):
     else -- "Accounts" is the accounting module, "Note" is a DocType."""
 
     def test_the_file_claims_no_word_that_belongs_to_the_framework(self):
-        sources = {r[0] for r in _rows()}
+        sources = {r[0] for r in _plain_rows()}
         stolen = sorted(sources & CLAIMED_ELSEWHERE)
         self.assertEqual(
             stolen, [],
             "These would be renamed across the entire site. Make the source "
             "string in this app specific instead (\"Account mapping\", "
             "\"Remark\", \"Failures\").")
+
+    def test_words_meant_otherwise_only_with_a_context(self):
+        plain = sorted(({r[0] for r in _plain_rows()} | _po_msgids())
+                       & CONTEXT_ONLY)
+        self.assertEqual(
+            plain, [],
+            "Translated for the entire site. Give the row a context (third "
+            "column: the DocType, or the context the code passes to __()) "
+            "and remove it from locale/de.po.")
+
+    def test_every_context_only_word_is_still_translated(self):
+        with_context = {r[0] for r in _rows() if len(r) == 3}
+        self.assertEqual(sorted(CONTEXT_ONLY - with_context), [])
 
     def test_the_app_uses_the_specific_wording(self):
         sources = _sources()
