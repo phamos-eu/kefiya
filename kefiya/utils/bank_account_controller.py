@@ -26,7 +26,11 @@ class BankAccountController:
         :param bankData: json formated bank information
         :type payment_doc: str
         :type bankData: str
-        :return: Dict with status and bank details
+        :return: Dict with "bankAccount" (the Bank Account doc), "status"
+            (always True; failures raise), "created" (a new Bank Account was
+            inserted) and "attached" (the party was added to an existing
+            Bank Account on a shared IBAN). Both flags False means an account
+            with this name already existed and nothing changed.
         """
         
         try:
@@ -139,7 +143,8 @@ class BankAccountController:
                         'Bank Account',
                         bankAccountName),
                     "status": True,
-                    "created": False
+                    "created": False,
+                    "attached": False,
                 }
 
             # Claim unassigned Bank Transactions on this IBAN for this party.
