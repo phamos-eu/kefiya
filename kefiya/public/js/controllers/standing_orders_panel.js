@@ -28,7 +28,7 @@ kefiya.standing_orders_panel = function (el) {
 	const SCOPES = [
 		["current", __("Active and paused")],
 		["proposals", __("Proposals")],
-		["ended", __("Finished")],
+		["ended", __("Finished", null, "Kefiya Standing Order")],
 		["all", __("All")],
 	];
 
@@ -40,10 +40,10 @@ kefiya.standing_orders_panel = function (el) {
 	};
 
 	const STATE = {
-		"Active": [__("Running"), "#3B6D11", "#EAF3DE"],
+		"Active": [__("Running", null, "Kefiya Standing Order"), "#3B6D11", "#EAF3DE"],
 		"Paused": [__("On pause"), "#854F0B", "#FDF3E3"],
 		"Proposed": [__("Proposal"), "#185FA5", "#E6F1FB"],
-		"Ended": [__("Finished"), "#5F5E5A", "#F1EFE8"],
+		"Ended": [__("Finished", null, "Kefiya Standing Order"), "#5F5E5A", "#F1EFE8"],
 		"Rejected": [__("Turned down"), "#5F5E5A", "#F1EFE8"],
 	};
 

@@ -84,10 +84,9 @@ Unknown statement format {0}. Pass a known format or state the sign convention e
 ingest expects a list of entries.,ingest erwartet eine Liste von Einträgen.
 Account mapping,Kontozuordnung
 Failures,Fehlgeschlagen
-Remark,Hinweis
 Assigned accounts,Zugeordnete Konten
 Access credentials,Zugangsdaten
-Open document,Im Dokument öffnen
+Open document,Dokument öffnen
 As soon as possible,So bald wie möglich
 On {0} — held here until then,Am {0} — bis dahin hier gehalten
 On {0} — the bank holds the order,Am {0} — die Bank hält den Auftrag
@@ -125,7 +124,6 @@ Not saved,Nicht gespeichert
 The transfer could not be saved.,Die Überweisung konnte nicht gespeichert werden.
 Please choose a paying account.,Bitte ein abgehendes Konto wählen.
 When,Wann
-Reference,Verwendungszweck
 Order state,Zustand
 Recipient / Reference,Empfänger / Verwendungszweck
 Due on,Fällig
@@ -307,7 +305,6 @@ Due since {0} — goes to the bank today,Fällig seit {0} — geht heute an die 
 Today — the bank executes it today,Heute — die Bank führt ihn heute aus
 "Dated {0}, which has passed — the bank cannot execute this","Auf den {0} datiert, der vorbei ist — die Bank kann das nicht ausführen"
 "counted as cash in the books, but this is {0}","in der Buchhaltung als Guthaben geführt, ist aber {0}"
-Ledger,Buchhaltung
 {0}: the bank is waiting for the release in your banking app. Confirm it there -- this login uses a decoupled procedure and issues no TAN to type in.,{0}: Die Bank wartet auf die Freigabe in Ihrer Banking-App. Dort bestätigen — dieser Zugang nutzt ein entkoppeltes Verfahren und gibt keine TAN zum Eintippen aus.
 {0}: the bank requires a TAN before the bookings can be read. Enter it in the window.,"{0}: Die Bank verlangt eine TAN, bevor die Buchungen gelesen werden können. Bitte im Fenster eingeben."
 The session is then open: fetch this access once more and the bookings come through without another TAN. The panel offers that as a link once the run has finished.,"Danach ist die Sitzung offen: Diesen Zugang noch einmal abrufen, dann kommen die Buchungen ohne weitere TAN durch. Das Panel bietet dafür einen Link an, sobald der Lauf fertig ist."
@@ -336,7 +333,7 @@ Payee on the order,Empfänger laut Auftrag
 Name at the Bank,Name bei der Bank
 Bank's Answer,Antwort der Bank
 "Once you release it, this payee is remembered: a later payment to the same name and the same IBAN goes through without asking again.",Mit der Freigabe wird dieser Empfänger gemerkt: Eine spätere Zahlung an denselben Namen und dieselbe IBAN geht ohne erneute Rückfrage durch.
-Kefiya Accepted Payee,Kefiya Bestätigter Empfänger
+Kefiya Accepted Payee,Bestätigter Empfänger (Kefiya)
 Payee Name,Empfängername
 Match Key,Vergleichsschlüssel
 Who decided,Wer entschieden hat
@@ -449,7 +446,7 @@ The bank asks for another TAN.,Die Bank verlangt eine weitere TAN.
 Bank Exchange Rate,Kurs der Bank
 Rate From Currency,Kurs von Währung
 Rate To Currency,Kurs in Währung
-Bank Exchange Rate (1 From = Rate To),Kurs der Bank (1 Von = Kurs In)
+Bank Exchange Rate (1 From = Rate To),Kurs der Bank (1 Ausgangswährung = Kurs Zielwährung)
 As stated in the bank statement. Empty where the statement names no rate; the system's exchange rate applies then.,"Wie im Kontoauszug angegeben. Leer, wenn der Auszug keinen Kurs nennt; dann gilt der Kurs des Systems."
 Other currency than the bank account,Andere Währung als das Bankkonto
 Not yet booked by the bank (pending),Von der Bank noch nicht gebucht (vorgemerkt)
@@ -470,7 +467,6 @@ Please give party type and party for the counter account {0}.,Bitte für das Geg
 "Four eyes: you entered or last changed this standing order, so someone else has to activate it. Activating approves every transfer it will place.","Vier Augen: Sie haben diesen Dauerauftrag angelegt oder zuletzt geändert, deshalb muss ihn jemand anderes aktivieren. Das Aktivieren gibt jede Überweisung frei, die er anlegt."
 only standing orders,nur Daueraufträge
 Empty: until it is ended.,Leer: bis er beendet wird.
-Frequency,Turnus
 Repeat as a standing order,Als Dauerauftrag wiederholen
 Repeat until,Wiederholen bis
 Standing order,Dauerauftrag
@@ -557,8 +553,6 @@ Nothing is left to reconcile between {0} and {1}.,Zwischen {0} und {1} ist nicht
 Bank Account {0} has no account set.,Für das Bankkonto {0} ist kein Buchungskonto hinterlegt.
 Active and paused,Aktiv und pausiert
 Proposals,Vorschläge
-Finished,Beendet
-Running,Läuft
 On pause,Pausiert
 Proposal,Vorschlag
 Turned down,Abgelehnt
@@ -683,7 +677,6 @@ PayPal app,PayPal-App
 Client ID,Client-ID
 Secret,Secret
 Sandbox,Sandbox
-Fetch From,Abrufen ab
 Fetched Until,Abgerufen bis
 Last run,Letzter Lauf
 Fetching from PayPal …,Abruf bei PayPal …
@@ -1090,3 +1083,22 @@ This order fits into one day after all.,Dieser Auftrag passt doch an einen Tag.
 A single payment cannot be split: the bank allows at most {0} per order.,Eine einzelne Zahlung lässt sich nicht aufteilen: Die Bank erlaubt höchstens {0} je Auftrag.
 One of the payments is larger than the limit of {0} on its own. Splitting cannot help -- that payment has to be raised with the bank.,Eine der Zahlungen ist für sich allein größer als das Limit von {0}. Aufteilen hilft nicht — diese Zahlung muss mit der Bank geklärt werden.
 "The bank allows at most {0} per order, {1} is {2}.","Die Bank erlaubt höchstens {0} je Auftrag, {1} sind {2}."
+Pending,Vormerkposten,Kefiya Planned Payment
+Pending,Vormerkposten,Kefiya Fetch Log
+Valuation Date,Bewertungsdatum,Kefiya Security Holding
+Reference,Verwendungszweck,Kefiya Transfer
+Account Name,Kontoname,Kefiya Securities Account
+Fetch From,Abrufen ab,Kefiya PayPal Account
+Finished,Beendet,Kefiya Standing Order
+Forecast,Vorschau,Kefiya Fetch Log
+Frequency,Turnus,Kefiya Standing Order
+Ledger,Buchhaltung,Kefiya Fetch Log
+Occurrences,Vorkommen,Kefiya Standing Order
+Payload Count,Zeilen in der Datei,Kefiya Bank Statement Import
+Quantity,Stückzahl,Kefiya Security Holding
+Remark,Hinweis,Kefiya Transfer
+Remark,Hinweis,Kefiya Document Service
+Running,Läuft,Kefiya Standing Order
+Savings,Tagesgeld / Sparen,Kefiya Login
+Transactions,Umsätze,Kefiya Fetch Log
+Transfer,Überweisung,Kefiya Transfer

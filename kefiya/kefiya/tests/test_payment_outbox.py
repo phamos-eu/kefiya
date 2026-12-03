@@ -173,7 +173,7 @@ class TestTheConfirmationCanBeCheckedOnItsOwn(unittest.TestCase):
     def test_every_field_of_a_payment_is_there(self):
         body = self._panel()
         for field in ('__("Recipient")', '__("IBAN")', '__("Amount")',
-                      '__("Reference")', '__("Execution")',
+                      '__("Reference", null, "Kefiya Transfer")', '__("Execution")',
                       '__("Transfer type")'):
             self.assertIn(field, body, field)
 

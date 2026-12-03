@@ -31,7 +31,7 @@ kefiya.transfer_details = function (row, options) {
 	options = options || {};
 
 	const dialog = new frappe.ui.Dialog({
-		title: __("Transfer"),
+		title: __("Transfer", null, "Kefiya Transfer"),
 		size: "large",
 		fields: [{ fieldtype: "HTML", fieldname: "body" }],
 		primary_action_label: __("Open document"),
@@ -246,7 +246,7 @@ kefiya.transfer_details_html = function (row, files) {
 				+ esc(kefiya.iban_pretty(it.recipient_iban)) + "</span>")
 			+ box(__("Amount"), "<b>" + money(it.amount) + "</b>", "kef-r")
 			+ "</div>"
-			+ box(__("Reference"), esc(it.purpose || ""))
+			+ box(__("Reference", null, "Kefiya Transfer"), esc(it.purpose || ""))
 			+ "</div>";
 	}).join("");
 

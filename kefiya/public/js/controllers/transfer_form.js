@@ -142,7 +142,7 @@ kefiya.transfer_form = function (options) {
 		{ fieldtype: "Column Break" },
 		{
 			fieldtype: "Small Text", fieldname: "purpose",
-			label: __("Reference"), default: item.purpose || "",
+			label: __("Reference", null, "Kefiya Transfer"), default: item.purpose || "",
 		},
 		{ fieldtype: "Section Break", label: __("Execution") },
 		{
@@ -196,7 +196,7 @@ kefiya.transfer_form = function (options) {
 			{ fieldtype: "Column Break" },
 			{
 				fieldtype: "Select", fieldname: "frequency",
-				label: __("Frequency"), default: "Monthly",
+				label: __("Frequency", null, "Kefiya Standing Order"), default: "Monthly",
 				options: "Monthly\nQuarterly\nHalf-Yearly\nYearly",
 				depends_on: "eval:doc.repeat",
 				mandatory_depends_on: "eval:doc.repeat",

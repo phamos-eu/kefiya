@@ -172,7 +172,7 @@ kefiya.show_document_run = function (summary) {
 					? __("Would file") : __("Filed")}</th>
 				<th class="text-right">${__("Already present")}</th>
 				<th class="text-right">${__("Failures")}</th>
-				<th>${__("Remark")}</th></tr></thead>
+				<th>${__("Remark", null, "Kefiya Document Service")}</th></tr></thead>
 				<tbody>${rows}</tbody>
 			</table>`,
 	});
