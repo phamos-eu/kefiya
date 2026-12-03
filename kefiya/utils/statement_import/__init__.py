@@ -20,6 +20,14 @@ One constructor, one traversal, one definition of duplicate. Everything else
 is a caller.
 """
 
+# The package around this module (taken over from the original, phamos):
+# reading bank statement files and turning their rows into transactions by a
+# column mapping -- reader (bytes -> header and raw rows), mapping (what a
+# mapping may contain, checked before use), transform (raw rows + mapping ->
+# transactions and per-row errors), presets (built-in mappings for DKB and
+# PayPal exports), guess, templates and importer. This file, the package
+# itself, is what books the result: the one constructor of Bank Transactions.
+
 import base64
 import datetime
 import hashlib
@@ -96,7 +104,7 @@ def is_already_booked(bank_account, entry, reference=None):
 # The one constructor
 # --------------------------------------------------------------------------
 
-def create_booking(bank_account, entry, reference=None, company=None):
+def create_booking(bank_account, entry, reference=None, company=None, extra=None):
     """Create one Bank Transaction from one canonical entry.
 
     Every path that turns a statement into a booking comes through here, so a
@@ -107,6 +115,9 @@ def create_booking(bank_account, entry, reference=None, company=None):
     given at the document by a person -- not by an import that ran unattended,
     and not by a checkbox on its form.
 
+    :param extra: further Bank Transaction fields, set before the insert
+        (the column-mapping import passes its transaction_id this way). A
+        field the doctype does not have is left out.
     :return: the new document's name
     """
     amount = flt(entry["amount"])
@@ -150,6 +161,12 @@ def create_booking(bank_account, entry, reference=None, company=None):
         booking.kefiya_fx_from = fx["from"]
         booking.kefiya_fx_to = fx["to"]
         booking.kefiya_fx_rate = fx["rate"]
+
+    if extra:
+        meta = frappe.get_meta("Bank Transaction")
+        for fieldname, value in extra.items():
+            if value not in (None, "") and meta.has_field(fieldname):
+                booking.set(fieldname, value)
 
     booking.insert(ignore_permissions=True)
     return booking.name
@@ -243,6 +260,15 @@ def _existing_budget(bank_account, entries):
         amount = flt(row.get("deposit")) - flt(row.get("withdrawal"))
         rows.append((row["date"], int(round(amount * 100))))
     return booking_budget.budget_from(rows)
+
+
+def existing_budget(bank_account, entries):
+    """The bookings an account already has around these entries' days.
+
+    Public for the column-mapping import (statement_import.importer), which
+    has to recognise a bank-delivered booking the same way book_entries does.
+    """
+    return _existing_budget(bank_account, entries)
 
 
 def book_entries(entries, dry_run=True, sample_size=5):

@@ -227,7 +227,7 @@ class TestGetAccountsErrors(FrappeTestCase):
 
     def controller(self, error):
         class Controller:
-            def __init__(self, *args):
+            def __init__(self, *args, **kwargs):
                 pass
 
             def get_fints_accounts(self):

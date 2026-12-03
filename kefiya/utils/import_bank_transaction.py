@@ -125,6 +125,32 @@ def make_transaction_id(date, amount, applicant_name, posting_text, purpose):
 
 
 
+def split_by_shape(transactions):
+    """One level of nesting flattened, and the records sorted by their shape.
+
+    python-fints hands MT940 records (``amount`` a dict, ``status``) and CAMT
+    records (``amount`` a list, ``CreditDebitIndicator``). Some banks mix the
+    two in one answer -- SEPA direct-debit returns in CAMT shape inside an
+    MT940 statement, say -- and some wrap single records in a list of their
+    own. Taken over from the original (phamos, c893ba8 / e70b448): each
+    record goes to the loop that can read it, instead of being dropped as
+    "incomplete" by the other one.
+
+    :return: (mt940_records, camt_records)
+    """
+    flat = []
+    for item in transactions or []:
+        if isinstance(item, list):
+            flat.extend(item)
+        else:
+            flat.append(item)
+    mt940 = [t for t in flat if isinstance(t, dict)
+             and isinstance(t.get("amount"), dict)]
+    camt = [t for t in flat if isinstance(t, dict)
+            and not isinstance(t.get("amount"), dict)]
+    return mt940, camt
+
+
 def iban_or_number(value):
     """(iban, account_number): a valid IBAN as such, anything else as number.
 
@@ -259,17 +285,14 @@ class ImportBankTransaction:
         self._seen[key] = self._seen.get(key, 0) + 1
         return key, self._seen[key] <= self._held[key]
 
-    def kefiya_import(self, fints_transaction):
+    def kefiya_import(self, fints_transaction, keep_batch=False):
         self.interactive.progress = 0
-        self._start_batch()
+        if not keep_batch:
+            self._start_batch()
 
-        # CAMT returns a list inside a list → flatten it
-        flat_transactions = []
-        for lvl1 in fints_transaction:
-            if isinstance(lvl1, list):
-                flat_transactions.extend(lvl1)
-            else:
-                flat_transactions.append(lvl1)
+        # CAMT returns a list inside a list → flatten it. Records in MT940
+        # shape go to old_kefiya_import below, in the same batch.
+        mt940_shaped, flat_transactions = split_by_shape(fints_transaction)
 
         total_transactions = len(flat_transactions)
 
@@ -350,7 +373,8 @@ class ImportBankTransaction:
                     deposit = 0
                     withdrawal = amount
 
-                party, party_type, bank_party_account_number = self.get_bank_account_data(applicant_iban)
+                party, party_type, bank_party_account_number = self.get_bank_account_data(
+                    applicant_iban, applicant_name, party_type)
                 applicant_iban, kontonummer = iban_or_number(applicant_iban)
                 if kontonummer and not bank_party_account_number:
                     bank_party_account_number = kontonummer
@@ -385,13 +409,20 @@ class ImportBankTransaction:
                 )
                 frappe.msgprint("There were some transactions with error. Please, have a look on Error Log.")
 
-    def old_kefiya_import(self, fints_transaction):
+        if mt940_shaped:
+            self.old_kefiya_import(mt940_shaped, keep_batch=True)
+
+    def old_kefiya_import(self, fints_transaction, keep_batch=False):
         # F841 total_items = len(fints_transaction)
         self.interactive.progress = 0
-        self._start_batch()
-        total_transactions = len(fints_transaction)
+        if not keep_batch:
+            self._start_batch()
 
-        for idx, t in enumerate(fints_transaction):
+        # Records in CAMT shape go to kefiya_import below, in the same batch.
+        flat_transactions, camt_shaped = split_by_shape(fints_transaction)
+        total_transactions = len(flat_transactions)
+
+        for idx, t in enumerate(flat_transactions):
             try:
                 # Convert to positive value if required. Guard amount/status:
                 # unlike the date/name fields below, these used hard subscripts,
@@ -486,7 +517,8 @@ class ImportBankTransaction:
                     withdrawal = amount
 
       
-                party, party_type, bank_party_account_number = self.get_bank_account_data(applicant_iban)         
+                party, party_type, bank_party_account_number = self.get_bank_account_data(
+                    applicant_iban, applicant_name, party_type)
 
                 # A booking the bank makes itself -- loan interest, fees --
                 # names its counter account by NUMBER in the IBAN field.
@@ -526,18 +558,82 @@ class ImportBankTransaction:
                 )
                 frappe.msgprint("There were some transactions with error. Please, have a look on Error Log.")
 
+        if camt_shaped:
+            self.kefiya_import(camt_shaped, keep_batch=True)
+
     @staticmethod
-    def get_bank_account_data(IBAN):
+    def get_bank_account_data(IBAN, applicant_name=None, direction_party_type=None):
+        """Resolve the party for an IBAN, for a newly imported transaction.
+
+        :param applicant_name: the new transaction's counterparty name
+            (bank_party_name). Used to pick between several parties sharing
+            this IBAN by matching against transactions already assigned to
+            one of them.
+        :param direction_party_type: 'Customer' for an incoming payment,
+            'Supplier' for an outgoing one. Customer and Supplier can share
+            the exact same counterparty name (e.g. a refund going back the
+            other way), so this is used to rule out the wrong one first.
+        """
         party, party_type, bank_party_account_number = '', '', ''
         if not IBAN:
             return [party, party_type, bank_party_account_number]
 
-        bank_account_exists = frappe.db.exists('Bank Account', {'iban': IBAN})
-        
-        if bank_account_exists:
-            bank_account_doc = frappe.get_doc('Bank Account', {'iban': IBAN})
-            party = bank_account_doc.party
-            party_type = bank_account_doc.party_type
-            bank_party_account_number = bank_account_doc.bank_account_no
+        from kefiya.utils.bank_account_controller import get_parties_table_fieldname
 
+        account_names = frappe.get_all('Bank Account', filters={'iban': IBAN}, pluck='name')
+        if not account_names:
+            return [party, party_type, bank_party_account_number]
+
+        if not frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
+            bank_account_doc = frappe.get_doc('Bank Account', account_names[0])
+            return [bank_account_doc.party, bank_account_doc.party_type, bank_account_doc.bank_account_no]
+
+        # Shared-IBAN mode: several parties can live on this IBAN, either in
+        # a Bank Account's own party/party_type fields or in a site-
+        # customized multi-party child table (e.g. becharged's "Parties"
+        # grid) - collect every one of them as a candidate.
+        candidates = []
+        table_fieldname = get_parties_table_fieldname(frappe.get_meta('Bank Account'))
+        for name in account_names:
+            bank_account_doc = frappe.get_doc('Bank Account', name)
+            if bank_account_doc.party_type and bank_account_doc.party:
+                candidates.append((
+                    bank_account_doc.party_type, bank_account_doc.party, bank_account_doc.bank_account_no
+                ))
+            if table_fieldname:
+                for row in bank_account_doc.get(table_fieldname):
+                    if row.get('customer'):
+                        candidates.append(('Customer', row.customer, bank_account_doc.bank_account_no))
+                    if row.get('supplier'):
+                        candidates.append(('Supplier', row.supplier, bank_account_doc.bank_account_no))
+
+        seen = set()
+        unique_candidates = []
+        for candidate in candidates:
+            key = candidate[:2]
+            if key not in seen:
+                seen.add(key)
+                unique_candidates.append(candidate)
+
+        if len(unique_candidates) > 1 and direction_party_type:
+            unique_candidates = [c for c in unique_candidates if c[0] == direction_party_type]
+
+        if len(unique_candidates) == 1:
+            party_type, party, bank_party_account_number = unique_candidates[0]
+            return [party, party_type, bank_party_account_number]
+
+        if len(unique_candidates) > 1 and applicant_name:
+            for candidate_party_type, candidate_party, candidate_account_number in unique_candidates:
+                already_matched = frappe.db.exists('Bank Transaction', {
+                    'bank_party_iban': IBAN,
+                    'party_type': candidate_party_type,
+                    'party': candidate_party,
+                    'bank_party_name': applicant_name,
+                })
+                if already_matched:
+                    return [candidate_party, candidate_party_type, candidate_account_number]
+
+        # Ambiguous (several parties, no matching prior transaction) or no
+        # party onboarded yet - leave unassigned so the Bank Account Wizard
+        # can surface it for a human to resolve.
         return [party, party_type, bank_party_account_number]

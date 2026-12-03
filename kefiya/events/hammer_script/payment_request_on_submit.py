@@ -151,7 +151,7 @@ def export_request(payment_request_name):
 		return {"status": "error", "message": str(e)}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def send_sepa_xml_via_email(payment_request_name):
 	# Permission gate: this mails an executable SEPA payment file, so it must
 	# require submit rights on the specific Payment Request rather than being

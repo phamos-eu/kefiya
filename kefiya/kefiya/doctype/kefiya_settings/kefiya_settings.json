@@ -13,6 +13,8 @@
   "delete_payment_entries_on_unreconciliation",
   "show_reconcile_confirmation_dialog",
   "mastercard",
+  "section_break_iban",
+  "allow_shared_iban",
   "column_break_qzdrd",
   "payment_request_export_action",
   "recipient_email",
@@ -162,6 +164,18 @@
    "fieldtype": "Check",
    "label": "Pause Standing Orders",
    "description": "Ticked: standing orders kept here (execution \"System\") place no transfers. Unticked, each one goes into the outgoing payments on its date, approved, for somebody to send with a TAN."
+  },
+  {
+   "fieldname": "section_break_iban",
+   "fieldtype": "Section Break",
+   "label": "Bank Account"
+  },
+  {
+   "default": "0",
+   "description": "Allow multiple parties (Customer/Supplier) to share the same IBAN. Leave disabled unless the client's banking setup pools several parties behind one IBAN.",
+   "fieldname": "allow_shared_iban",
+   "fieldtype": "Check",
+   "label": "Allow Shared IBAN Across Parties"
   }
  ],
  "index_web_pages_for_search": 1,

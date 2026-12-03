@@ -2,8 +2,6 @@
 // For license information, please see license.txt
 frappe.provide("kefiya.tools");
 
-{% include "kefiya/public/js/controllers/iban_tools.js" %}
-
 frappe.pages['bank_account_wizard'].on_page_load = function(wrapper) {
 	kefiya.tools.bankWizardObj = new kefiya.tools.bankWizard(
 		wrapper);
@@ -31,30 +29,47 @@ kefiya.tools.bankWizard = class BankWizard {
 	add_actions() {
 		const me = this;
 
-		me.page.show_menu();
+		me.page.set_primary_action(__("Go Through One by One"), () => me.step_through());
+	}
 
-		me.page.add_menu_item(__("Create All"), function() {
-			function createAllBankAccount(data){
-				kefiya.iban_tools.setPartyBankAccount({
-					doc: data[0],
-				}, function(e) {
-					if (e.message.status == true) {
-						kefiya.tools.bankWizardList.ref_items.splice(0,1);
-						kefiya.tools.bankWizardList.render();
-						setTimeout(
-							function(){
-								frappe.hide_msgprint();
-								if(data.length > 0){
-									createAllBankAccount(data);
-								}
-							}, 700
-						);
-					}
-				});
+	step_through() {
+		// Open the dialog for each missing account in turn. Submit creates
+		// the account and opens the next one, Skip moves on without creating,
+		// closing the dialog stops. If the server refuses an account, the
+		// run stops there and says so; the error itself is shown by Frappe.
+		const list = kefiya.tools.bankWizardList;
+		if (!list || !list.ref_items.length) {
+			frappe.show_alert({message: __("No missing bank accounts"), indicator: "green"});
+			return;
+		}
+		const queue = list.ref_items.slice();
+		const total = queue.length;
+		let position = 0;
+
+		const next = () => {
+			const item = queue.shift();
+			if (!item) {
+				frappe.show_alert({message: __("All bank accounts processed"), indicator: "green"});
+				return;
 			}
-			createAllBankAccount(kefiya.tools.bankWizardList.ref_items);
-
-		}, true);
+			position += 1;
+			kefiya.iban_tools.setPartyBankAccount({doc: item}, (e) => {
+				if (e.message.status == true) {
+					list.remove_item(item.name);
+					next();
+				}
+			}, {
+				title: __("Create Bank Account ({0} of {1})", [position, total]),
+				on_skip: next,
+				on_error: () => {
+					frappe.show_alert({
+						message: __("Stopped at {0} of {1}. Fix the problem, then click \"Go Through One by One\" again.", [position, total]),
+						indicator: "red",
+					}, 10);
+				},
+			});
+		};
+		next();
 	}
 
 	clear_page_content() {
@@ -150,6 +165,16 @@ kefiya.tools.bankWizardTool = class BankWizardTool extends frappe.views.BaseList
 		});
 	}
 
+	remove_item(name) {
+		const index = this.ref_items.findIndex(x => x.name === name);
+		if (index >= 0) {
+			this.ref_items.splice(index, 1);
+		}
+		this.$result.find('.list-row-contain').filter(
+			(i, row) => $(row).data("data").name === name
+		).remove();
+	}
+
 	render_header() {
 		const me = this;
 		if ($(this.wrapper).find('.bank-account-wizard-header').length === 0) {
@@ -166,10 +191,16 @@ kefiya.tools.bankWizardRow = class BankWizardRow {
 	}
 
 	make() {
-		this.data.deposit = format_currency(this.data.deposit, this.data.currency);
-		this.data.withdrawal = format_currency(this.data.withdrawal, this.data.currency);
+		// Render formatted copies for display only - this.data is the same
+		// object later handed to the "Create" dialog (iban_tools.js), which
+		// needs the raw numeric deposit/withdrawal to tell an incoming
+		// payment from an outgoing one.
+		const display = Object.assign({}, this.data, {
+			deposit: format_currency(this.data.deposit, this.data.currency),
+			withdrawal: format_currency(this.data.withdrawal, this.data.currency),
+		});
 		$(this.row).append(frappe.render_template("bank_account_wizard_row",
-			this.data));
+			display));
 	}
 
 	bind_events() {
@@ -179,13 +210,7 @@ kefiya.tools.bankWizardRow = class BankWizardRow {
 				doc: me.data
 			}, function(e) {
 				if (e.message.status == true) {
-					var index = kefiya.tools.bankWizardList
-						.ref_items.findIndex(x => x.name === me.data.name);
-					if(index >= 0){
-						kefiya.tools.bankWizardList
-							.ref_items.splice(index,1);
-					}
-					me.row.remove();
+					kefiya.tools.bankWizardList.remove_item(me.data.name);
 				}
 			});
 		});

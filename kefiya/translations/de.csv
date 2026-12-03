@@ -740,3 +740,353 @@ Fetch already running,Abruf läuft bereits
 "Order {0} is no longer a draft ({1}): only this forecast line was changed, not the order.","Auftrag {0} ist kein Entwurf mehr ({1}): Nur diese Vorschauzeile wurde geändert, nicht der Auftrag."
 "Order {0} holds {1} payments: the amount cannot be put on one of them. Change it in the order.","Auftrag {0} enthält {1} Zahlungen: Der Betrag lässt sich keiner davon zuordnen. Bitte im Auftrag selbst ändern."
 Draft order {0} changed as well.,Entwurf {0} wurde mitgeändert.
+"Recognised format: {0}. {1} new, {2} already present.","Erkanntes Format: {0}. {1} neu, {2} bereits vorhanden."
+Import now? The bookings are created as drafts.,Jetzt einlesen? Die Buchungen werden als Entwurf angelegt.
+"{0} bookings created, {1} already present.","{0} Buchungen angelegt, {1} bereits vorhanden."
+"Statement file (CSV, MT940, camt.053)","Auszugsdatei (CSV, MT940, camt.053)"
+A booking with this date and amount is on the account already,Eine Buchung mit diesem Datum und Betrag ist auf dem Konto schon vorhanden
+{0} documents were created as drafts. Submitting them is left to their list.,{0} Belege wurden als Entwurf angelegt. Gebucht werden sie in ihrer Liste.
+Choose a column mapping for this file.,Bitte für diese Datei eine Spaltenzuordnung wählen.
+{0} does not match this import.,{0} passt nicht zu diesem Import.
+This import is running already.,Dieser Import läuft bereits.
+Created as,Angelegt als
+Kefiya Import,Kefiya-Import
+Kefiya Login,Kefiya-Bankzugang
+Kefiya Schedule,Kefiya-Zeitplan
+Bank Account Wizard,Bankkonten-Assistent
+Create bank accounts for parties,Bankkonten für Beteiligte anlegen
+Assign Payment Entries,Zahlungen zuordnen
+Assign payment entries to sale invoices,Zahlungen Ausgangsrechnungen zuordnen
+Moneyplex SEPA File,Moneyplex-SEPA-Datei
+Please find the attached SEPA XML payment file.,Anbei die SEPA-XML-Zahlungsdatei.
+SEPA XML generation is not available (install sepaxml).,SEPA-XML lässt sich nicht erzeugen (sepaxml ist nicht installiert).
+SEPA XML (pain.001) is only supported for Outward payment requests.,SEPA-XML (pain.001) gibt es nur für ausgehende Zahlungsanforderungen.
+SEPA XML (pain.001) can only be generated for a submitted (approved) Payment Request.,SEPA-XML (pain.001) lässt sich nur für eine gebuchte (genehmigte) Zahlungsanforderung erzeugen.
+Payment amount must be greater than zero.,Der Zahlbetrag muss größer als null sein.
+No recipient e-mail is configured in Kefiya Settings.,In den Kefiya-Einstellungen ist keine Empfänger-Mailadresse hinterlegt.
+Failed to generate SEPA XML.,SEPA-XML ließ sich nicht erzeugen.
+Company bank account {0} has no IBAN.,Das Firmenbankkonto {0} hat keine IBAN.
+Party bank account {0} has no IBAN.,Das Bankkonto des Beteiligten {0} hat keine IBAN.
+Generated SEPA XML (pain.001) failed schema validation: {0},Die erzeugte SEPA-XML (pain.001) verletzt das Schema: {0}
+Format not recognised,Format nicht erkannt
+Dry run — nothing was written,Prüflauf — nichts wurde geschrieben
+Recognised format,Erkanntes Format
+Rows read,Gelesene Zeilen
+Unreadable,Nicht lesbar
+Unknown accounts,Unbekannte Konten
+"Check the direction of the first bookings: money in belongs in the left column, money out in the right.","Prüfen Sie die Richtung der ersten Buchungen: Geldeingänge gehören in die linke Spalte, Geldausgänge in die rechte."
+Out,Ausgang
+Go to Journal Entry List,Zur Liste der Buchungssätze
+Go to Bank Transaction List,Zur Liste der Banktransaktionen
+The import is queued.,Der Import wartet in der Warteschlange.
+The import is running.,Der Import läuft.
+"{0} records imported, {1} skipped.","{0} Datensätze importiert, {1} übersprungen."
+"{0} records imported, {1} skipped, {2} failed. See the import log.","{0} Datensätze importiert, {1} übersprungen, {2} fehlgeschlagen. Siehe Importprotokoll."
+Nothing was imported. See the import log.,Nichts wurde importiert. Siehe Importprotokoll.
+The row accounts must map transaction ids to accounts.,Die Zeilenkonten müssen Transaktions-IDs Konten zuordnen.
+The file was changed after the import was started.,Die Datei wurde nach dem Start des Imports geändert.
+The row accounts are not valid JSON.,Die Zeilenkonten sind kein gültiges JSON.
+Bank Account {0} does not belong to company {1}.,Das Bankkonto {0} gehört nicht zur Gesellschaft {1}.
+Invalid column mapping,Ungültige Spaltenzuordnung
+Unknown import target: {0},Unbekanntes Importziel: {0}
+File not found: {0},Datei nicht gefunden: {0}
+Template {0} not found.,Vorlage {0} nicht gefunden.
+These rows are not in the file: {0},Diese Zeilen stehen nicht in der Datei: {0}
+Bank statement import {0} failed,Auszugsimport {0} fehlgeschlagen
+Your bank asks for a TAN before the import. Confirm it in the TAN dialog.,Ihre Bank verlangt vor dem Import eine TAN. Bestätigen Sie sie im TAN-Dialog.
+New transactions: {0},Neue Umsätze: {0}
+Forecast: {0} new / {1} updated / {2} cancelled,Vorschau: {0} neu / {1} geändert / {2} storniert
+Documents: {0},Dokumente: {0}
+Credit-card txns: {0},Kreditkartenumsätze: {0}
+Not available from this bank: {0},Bei dieser Bank nicht verfügbar: {0}
+Fetching document list via FinTS ...,Dokumentenliste wird per FinTS abgerufen ...
+No documents / statements available for this account.,Für dieses Konto liegen keine Dokumente oder Kontoauszüge vor.
+Solve TAN Challenge,TAN-Abfrage beantworten
+The bank returned no accounts for this login.,Die Bank hat für diesen Zugang keine Konten geliefert.
+Account IBAN,IBAN des Kontos
+Login Name,Anmeldename
+Import Transaction,Umsätze importieren
+No transfers to send.,Keine Überweisungen zu senden.
+The selected transfers contain no payments.,Die gewählten Überweisungen enthalten keine Zahlungen.
+Add at least one payment.,Mindestens eine Zahlung hinzufügen.
+Only approved transfers can be held back.,Nur genehmigte Überweisungen lassen sich zurückstellen.
+This transfer was already sent.,Diese Überweisung wurde bereits gesendet.
+This transfer was already sent to the bank and cannot be cancelled here. Recall it with your bank if needed.,Diese Überweisung ist bereits bei der Bank und lässt sich hier nicht stornieren. Rufen Sie sie gegebenenfalls bei Ihrer Bank zurück.
+All selected transfers must be paid from the same account. Found: {0},Alle gewählten Überweisungen müssen vom selben Konto bezahlt werden. Gefunden: {0}
+Kefiya Login {0} has no bank account.,Der Kefiya-Bankzugang {0} hat kein Bankkonto.
+Bank account {0} has no IBAN.,Das Bankkonto {0} hat keine IBAN.
+Unsupported SEPA schema: {0},Nicht unterstütztes SEPA-Schema: {0}
+{0} row {1}: amount must be greater than zero.,{0} Zeile {1}: Der Betrag muss größer als null sein.
+Generated SEPA XML failed schema validation: {0},Die erzeugte SEPA-XML verletzt das Schema: {0}
+Row {0}: {1} is not a valid IBAN (checksum failed).,Zeile {0}: {1} ist keine gültige IBAN (Prüfsumme falsch).
+Row {0}: amount must be greater than zero.,Zeile {0}: Der Betrag muss größer als null sein.
+Assign Payment Wizard,Zahlungszuordnungs-Assistent
+Auto assign,Automatisch zuordnen
+Assingment was successfull,Zuordnung erfolgreich
+from customer,von Kunde
+has been assinged to sale invoice,wurde der Ausgangsrechnung zugeordnet
+No payments were found for assignment,Keine Zahlungen zum Zuordnen gefunden
+Failed to assign payments,Zahlungen ließen sich nicht zuordnen
+Go Through One by One,Einzeln durchgehen
+No missing bank accounts,Keine fehlenden Bankkonten
+All bank accounts processed,Alle Bankkonten bearbeitet
+Create Bank Account ({0} of {1}),Bankkonto anlegen ({0} von {1})
+"Stopped at {0} of {1}. Fix the problem, then click ""Go Through One by One"" again.",Angehalten bei {0} von {1}. Beheben Sie das Problem und klicken Sie dann erneut auf „Einzeln durchgehen“.
+Bank Transaction Wizard,Banktransaktions-Assistent
+The amounts match ({0}). This invoice will be fully paid and the transaction will be fully reconciled. Are you sure you want to continue?,Die Beträge stimmen überein ({0}). Die Rechnung wird voll bezahlt und die Transaktion vollständig abgeglichen. Wirklich fortfahren?
+The transaction amount ({0}) is greater than the invoice outstanding ({1}). This invoice will be fully paid. The transaction will still have an unallocated amount of {2} and can be assigned to other invoices. Are you sure you want to continue?,Der Transaktionsbetrag ({0}) ist größer als der offene Rechnungsbetrag ({1}). Die Rechnung wird voll bezahlt. Die Transaktion behält einen nicht zugeordneten Betrag von {2} und kann weiteren Rechnungen zugeordnet werden. Wirklich fortfahren?
+The invoice outstanding ({0}) is greater than the transaction amount ({1}). The full transaction amount will be applied to this invoice. The invoice will still have an outstanding amount of {2}. Are you sure you want to continue?,Der offene Rechnungsbetrag ({0}) ist größer als der Transaktionsbetrag ({1}). Der volle Transaktionsbetrag wird dieser Rechnung zugeordnet. Die Rechnung bleibt mit {2} offen. Wirklich fortfahren?
+Connect,Verbinden
+Failing logins,Gestörte Bankzugänge
+Open transactions,Offene Umsätze
+Import bank transactions,Bankumsätze importieren
+Up to date,Aktuell
+Needs attention,Braucht Aufmerksamkeit
+Import bank statement,Kontoauszug importieren
+Check result,Ergebnis prüfen
+Create {0} Journal Entries,{0} Buchungssätze anlegen
+Create {0} Bank Transactions,{0} Banktransaktionen anlegen
+Fix the column mapping first.,Bitte zuerst die Spaltenzuordnung korrigieren.
+Map columns,Spalten zuordnen
+The file could not be read.,Die Datei ließ sich nicht lesen.
+Reading the file…,Datei wird gelesen …
+Not imported,Nicht importiert
+{0} (built-in),{0} (mitgeliefert)
+Comma,Komma
+Semicolon,Semikolon
+Tab,Tabulator
+Pipe,Senkrechter Strich
+Header row,Kopfzeile
+Numbers,Zahlen
+"Description, continued","Verwendungszweck, Fortsetzung"
+Fee (own transaction),Gebühr (eigene Transaktion)
+Fee party name,Name des Gebührenempfängers
+Fee description ({id} = transaction ID),Gebührentext ({id} = Transaktions-ID)
+Rows left out,Ausgelassene Zeilen
+{0} is {1},{0} ist {1}
+{0} is not {1},{0} ist nicht {1}
+Column in the file,Spalte in der Datei
+First values,Erste Werte
+The file ({0} rows below the header),Die Datei ({0} Zeilen unter der Kopfzeile)
+not in this file,nicht in dieser Datei
+{0} imported before,{0} bereits importiert
+{0} cannot be read,{0} nicht lesbar
+{0} with amount zero,{0} mit Betrag null
+"The bank account has {0} other Bank Transactions between {1} and {2} that no row of this file matches, for example from a FinTS import. Check that these rows are not booked twice.","Das Bankkonto hat zwischen {1} und {2} weitere {0} Banktransaktionen, zu denen keine Zeile dieser Datei passt, etwa aus einem FinTS-Abruf. Prüfen Sie, dass diese Zeilen nicht doppelt gebucht werden."
+Bank Transactions,Banktransaktionen
+to reconcile against invoices and payments later,um sie später mit Rechnungen und Zahlungen abzugleichen
+booked against a counter account right away,sofort gegen ein Gegenkonto gebucht
+In: {0},Eingang: {0}
+Out: {0},Ausgang: {0}
+Save mapping as template,Zuordnung als Vorlage speichern
+Showing the first {0} of {1} rows.,Die ersten {0} von {1} Zeilen werden gezeigt.
+Choose above,Oben wählen
+Change the account of this row,Konto dieser Zeile ändern
+For every row without an account of its own,Für jede Zeile ohne eigenes Konto
+Fee Account,Gebührenkonto
+For fee rows; empty: the counter account,Für Gebührenzeilen; leer: das Gegenkonto
+Account for this row,Konto für diese Zeile
+Leave empty to use the counter account.,"Leer lassen, um das Gegenkonto zu verwenden."
+Template {0} saved,Vorlage {0} gespeichert
+Choose the counter account.,Bitte das Gegenkonto wählen.
+There is nothing new to import.,Es gibt nichts Neues zu importieren.
+{0} of {1} rows,{0} von {1} Zeilen
+Importing… You can close this window; the import goes on in the background.,"Import läuft … Sie können dieses Fenster schließen, der Import läuft im Hintergrund weiter."
+"{0} created, {1} skipped, {2} failed.","{0} angelegt, {1} übersprungen, {2} fehlgeschlagen."
+Open the list,Liste öffnen
+This view moves into the Kefiya page with phamos/kefiya#{0}.,Diese Ansicht zieht mit phamos/kefiya#{0} in die Kefiya-Seite um.
+Bank logins,Bankzugänge
+New login,Neuer Bankzugang
+No bank connection yet.,Noch keine Bankverbindung.
+paused,pausiert
+No account chosen,Kein Konto gewählt
+"Not linked to an ERPNext Bank Account, so nothing can be imported.","Mit keinem Bankkonto im System verknüpft, daher lässt sich nichts importieren."
+"{0} failed connection attempts. Check the login data, then load the accounts again.",{0} fehlgeschlagene Verbindungsversuche. Prüfen Sie die Zugangsdaten und laden Sie dann die Konten neu.
+Imported until,Importiert bis
+Never,Nie
+On,An
+Load accounts,Konten laden
+Reset connection,Verbindung zurücksetzen
+Open full form,Vollständiges Formular öffnen
+Reset the stored connection of {0}? The bank will ask for a TAN again.,Die gespeicherte Verbindung von {0} zurücksetzen? Die Bank fragt dann erneut nach einer TAN.
+Connection reset,Verbindung zurückgesetzt
+New Kefiya Login,Neuer Kefiya-Bankzugang
+Imports,Importe
+Import now,Jetzt importieren
+Upload statement,Auszug hochladen
+Imported,Importiert
+Not run,Nicht gelaufen
+{0} of {1} records,{0} von {1} Datensätzen
+Bank statement,Kontoauszug
+Run,Ausführen
+Login / Bank Account,Bankzugang / Bankkonto
+Period / Records,Zeitraum / Datensätze
+Nothing imported yet.,Noch nichts importiert.
+Transactions found,Gefundene Umsätze
+Data from the bank,Daten der Bank
+Download JSON,JSON herunterladen
+{0} of {1} imported,{0} von {1} importiert
+Started by,Gestartet von
+FinTS import,FinTS-Import
+Bank statement import,Auszugsimport
+{0} new transactions imported,{0} neue Umsätze importiert
+No new transactions,Keine neuen Umsätze
+Upload bank statement,Kontoauszug hochladen
+Not set up,Nicht eingerichtet
+Bank connections,Bankverbindungen
+{0} failing,{0} gestört
+All connected,Alle verbunden
+Last import,Letzter Import
+Scheduler active,Zeitplan aktiv
+Scheduler inactive,Zeitplan inaktiv
+Bank accounts without login,Bankkonten ohne Bankzugang
+of {0} company accounts,von {0} Firmenkonten
+Connect bank,Bank verbinden
+Link accounts,Konten verknüpfen
+Match & reconcile,Zuordnen & abgleichen
+{0} failed attempts,{0} fehlgeschlagene Versuche
+FinTS logins to your banks. A failed connection usually needs a new TAN or password.,FinTS-Zugänge zu Ihren Banken. Eine gestörte Verbindung braucht meist eine neue TAN oder ein neues Passwort.
+No bank connection yet. Create a Kefiya Login to start.,Noch keine Bankverbindung. Legen Sie zum Start einen Kefiya-Bankzugang an.
+No Kefiya Login,Kein Kefiya-Bankzugang
+"Login {0} is not linked to an ERPNext Bank Account, so its transactions cannot be imported.","Der Bankzugang {0} ist mit keinem Bankkonto im System verknüpft, daher lassen sich seine Umsätze nicht importieren."
+Link now,Jetzt verknüpfen
+Every company bank account needs a Kefiya Login. Party bank accounts are created with the Bank Account Wizard.,Jedes Firmenbankkonto braucht einen Kefiya-Bankzugang. Bankkonten von Beteiligten legt der Bankkonten-Assistent an.
+Company bank account,Firmenbankkonto
+No company bank account found.,Kein Firmenbankkonto gefunden.
+Fetch transactions via FinTS or upload a bank statement file (CSV / MT940).,Umsätze per FinTS abrufen oder eine Auszugsdatei hochladen (CSV / MT940).
+Recent imports,Letzte Importe
+oldest from {0},ältester vom {0}
+"Assign imported transactions to invoices, payments or expense accounts.","Importierte Umsätze Rechnungen, Zahlungen oder Aufwandskonten zuordnen."
+Bank account,Bankkonto
+Unallocated,Nicht zugeordnet
+All transactions are reconciled.,Alle Umsätze sind abgeglichen.
+You cannot credit and debit the same account at the same time,Ein Konto kann nicht gleichzeitig im Soll und im Haben stehen
+Your password has been updated. Please log in manually.,Ihr Passwort wurde geändert. Bitte melden Sie sich neu an.
+awaiting release,wartet auf Freigabe
+and {0} more — see the log,und {0} weitere — siehe Protokoll
+The server accepted the request but named no run.,"Der Server hat die Anfrage angenommen, aber keinen Lauf genannt."
+TAN confirmed. Start the import again.,TAN bestätigt. Starten Sie den Import erneut.
+Verification required,Freigabe erforderlich
+Bank transfer session,Überweisungssitzung
+Starting...,Startet ...
+Finished.,Fertig.
+OpenIBAN does not know the bank code of this IBAN.,OpenIBAN kennt die Bankleitzahl dieser IBAN nicht.
+OpenIBAN could not be reached.,OpenIBAN war nicht erreichbar.
+Successfully created Bank Account: {0},Bankkonto angelegt: {0}
+Party attached to existing Bank Account: {0},Beteiligter dem vorhandenen Bankkonto zugeordnet: {0}
+Bank account already exists: {0},Bankkonto existiert bereits: {0}
+Create Bank Account,Bankkonto anlegen
+Could not fetch bank details.,Bankdaten ließen sich nicht abrufen.
+Please enter them manually.,Bitte von Hand eingeben.
+TAN Mode,TAN-Verfahren
+TAN Medium,TAN-Medium
+Confirm MFA,Freigabe bestätigen
+Waiting for Interaction,Warten auf Freigabe
+Transfer not released. No money was sent.,Überweisung nicht freigegeben. Es wurde kein Geld gesendet.
+Export SEPA XML,SEPA-XML exportieren
+Generating SEPA XML...,SEPA-XML wird erzeugt ...
+Error during export: {0},Fehler beim Export: {0}
+Sending Email,Mail wird gesendet
+Email is being sent to {0}. Please wait...,Die Mail wird an {0} gesendet. Bitte warten ...
+Email sent successfully to {0},Mail an {0} gesendet
+SEPA transfer via FinTS,SEPA-Überweisung per FinTS
+Send a SEPA transfer of {0} to {1} ({2}) via FinTS? The amount is capped at the outstanding amount and you will be asked for a TAN.,"Eine SEPA-Überweisung über {0} an {1} ({2}) per FinTS senden? Der Betrag ist auf den offenen Betrag begrenzt, und Sie werden nach einer TAN gefragt."
+"Real-time credit transfer (HKIPZ). The debtor bank and account must support instant payments, otherwise the bank rejects the order.","Echtzeitüberweisung (HKIPZ). Bank und Konto des Auftraggebers müssen Echtzeitzahlungen unterstützen, sonst lehnt die Bank den Auftrag ab."
+No unallocated amount found. Please refresh page,Kein nicht zugeordneter Betrag gefunden. Bitte die Seite neu laden
+Could not create payment reference: {0},Zahlungsreferenz ließ sich nicht anlegen: {0}
+IBAN already exists in bank account: {0},IBAN ist bereits im Bankkonto vorhanden: {0}
+User {0} does not have access to this method,Benutzer {0} hat keinen Zugriff auf diese Methode
+Could not create bank account with error: {0},"Bankkonto ließ sich nicht anlegen, Fehler: {0}"
+fetch_group expects a list of logins.,fetch_group erwartet eine Liste von Bankzugängen.
+Transfer not confirmed. Money is only sent after explicit confirmation.,Überweisung nicht bestätigt. Geld wird nur nach ausdrücklicher Bestätigung gesendet.
+Only Outward Payment Requests can be paid out.,Nur ausgehende Zahlungsanforderungen lassen sich auszahlen.
+Payment Request must be submitted before payout.,Die Zahlungsanforderung muss vor der Auszahlung gebucht sein.
+Payment Request has no company bank account.,Die Zahlungsanforderung hat kein Firmenbankkonto.
+The transfer must be approved (submitted) before it is sent.,"Die Überweisung muss genehmigt (gebucht) sein, bevor sie gesendet wird."
+This transfer was already sent to the bank.,Diese Überweisung wurde bereits an die Bank gesendet.
+Transfer {0} over {1} is due on {2} and needs to be released.,Überweisung {0} über {1} ist am {2} fällig und muss freigegeben werden.
+"Split it over several days, or reduce it.",Auf mehrere Tage aufteilen oder den Betrag verringern.
+"This bank does not offer transfers dated ahead, so it will not hold {0} until {1}. The order stays here and is presented for release on that day instead.",Diese Bank bietet keine terminierten Überweisungen an und hält {0} daher nicht bis {1}. Der Auftrag bleibt hier und wird an dem Tag zur Freigabe vorgelegt.
+Invalid transfer selection: expected a list.,Ungültige Auswahl von Überweisungen: eine Liste wird erwartet.
+Some of the selected transfers are to be held by the bank and some are to go out now. Send them separately.,"Ein Teil der gewählten Überweisungen soll von der Bank gehalten werden, ein Teil sofort hinausgehen. Senden Sie sie getrennt."
+A collective order carries one execution date. The selected transfers name different days -- send them separately.,Ein Sammelauftrag hat ein Ausführungsdatum. Die gewählten Überweisungen nennen verschiedene Tage — senden Sie sie getrennt.
+All selected transfers must be paid from the same account.,Alle gewählten Überweisungen müssen vom selben Konto bezahlt werden.
+Verification of Payee mismatch not confirmed. The payee must be checked against the invoice before the transfer is released.,Abweichung bei der Empfängerüberprüfung nicht bestätigt. Der Empfänger muss vor der Freigabe mit der Rechnung abgeglichen werden.
+Invalid transfer selection.,Ungültige Auswahl von Überweisungen.
+"Nothing could be approved, so nothing was sent.","Nichts ließ sich genehmigen, daher wurde nichts gesendet."
+"Expected exactly one Kefiya Login for bank account {0}, found {1}.","Für das Bankkonto {0} wurde genau ein Kefiya-Bankzugang erwartet, gefunden: {1}."
+The bank already holds this transfer for {0}. Change or cancel it with your bank.,Die Bank hält diese Überweisung bereits für den {0}. Ändern oder stornieren Sie sie bei Ihrer Bank.
+Bank transaction {0} has nothing left to allocate.,Die Banktransaktion {0} hat nichts mehr zuzuordnen.
+Sales Invoice {0} has no outstanding amount.,Die Ausgangsrechnung {0} hat keinen offenen Betrag.
+{0} was already sent to the bank.,{0} wurde bereits an die Bank gesendet.
+{0} is already held by the bank for its execution date.,{0} liegt bereits zum Ausführungsdatum bei der Bank.
+{0} is held back. Release it first or deselect it.,{0} ist zurückgestellt. Geben Sie sie zuerst frei oder wählen Sie sie ab.
+{0} is not approved yet.,{0} ist noch nicht genehmigt.
+Query transaction {0} of {1},Transaktion {0} von {1} wird abgefragt
+Transaction missing amount or status,Transaktion ohne Betrag oder Status
+Payment type not handled: {0},Zahlungsart nicht behandelt: {0}
+Kefiya requires Python version 3.4 or newer,Kefiya braucht Python 3.4 oder neuer
+Only accounting roles may read a bank statement.,Nur Buchhaltungsrollen dürfen einen Kontoauszug lesen.
+No statement sheets in {0}. A .sta file has a :25: account line and :60F:/:62F: balances.,Keine Auszugsblätter in {0}. Eine .sta-Datei hat eine :25:-Kontozeile und :60F:/:62F:-Salden.
+No bank account in this system ends in {0}. Pass bank_account explicitly.,Kein Bankkonto in diesem System endet auf {0}. Geben Sie bank_account ausdrücklich an.
+{0} bank accounts end in {1}: {2}. Pass bank_account explicitly.,{0} Bankkonten enden auf {1}: {2}. Geben Sie bank_account ausdrücklich an.
+Row {0}: this pays the account the money is drawn from. A transfer to itself is not a transfer.,"Zeile {0}: Hier wird das Konto bezahlt, von dem das Geld abgeht. Eine Überweisung an sich selbst ist keine Überweisung."
+Kefiya's Journal Entry fields are missing. Please run bench migrate.,Die Buchungssatz-Felder von Kefiya fehlen. Bitte bench migrate ausführen.
+Choose the counter account for the Journal Entries.,Bitte das Gegenkonto für die Buchungssätze wählen.
+{0}: account {1} does not belong to company {2}.,{0}: Konto {1} gehört nicht zur Gesellschaft {2}.
+{0}: account {1} is a group or disabled.,{0}: Konto {1} ist eine Gruppe oder deaktiviert.
+{0}: {1} accounts need a party or an item and cannot be used here ({2}).,{0}: {1}-Konten brauchen einen Beteiligten oder einen Artikel und lassen sich hier nicht verwenden ({2}).
+{0}: account {1} is the bank account itself.,{0}: Konto {1} ist das Bankkonto selbst.
+{0}: account {1} is in {2}; only accounts in {3} are supported.,{0}: Konto {1} führt {2}; unterstützt werden nur Konten in {3}.
+Bank Account {0} must be a company account with an account in the chart of accounts.,Das Bankkonto {0} muss ein Firmenkonto mit einem Konto im Kontenplan sein.
+The bank's account {0} is in {1}; Journal Entries can only be made in {2}.,Das Konto der Bank {0} führt {1}; Buchungssätze lassen sich nur in {2} anlegen.
+"The row is in {0}, the bank account in {1}.","Die Zeile ist in {0}, das Bankkonto in {1}."
+The amount is zero,Der Betrag ist null
+You are not permitted to {0} Journal Entries.,Sie dürfen keine Buchungssätze {0}.
+Imported before as {0},Bereits importiert als {0}
+Optional columns,Optionale Spalten
+The column mapping must be an object.,Die Spaltenzuordnung muss ein Objekt sein.
+The column mapping is too long.,Die Spaltenzuordnung ist zu lang.
+Unknown number format.,Unbekanntes Zahlenformat.
+Unknown date format.,Unbekanntes Datumsformat.
+Choose the column with the date.,Bitte die Spalte mit dem Datum wählen.
+Choose either one signed amount column or deposit and withdrawal columns.,Bitte entweder eine Betragsspalte mit Vorzeichen oder Spalten für Eingang und Ausgang wählen.
+"Choose the column with the amount, or the deposit and withdrawal columns.",Bitte die Spalte mit dem Betrag wählen oder die Spalten für Eingang und Ausgang.
+Choose either one party name column or the payer and payee columns.,Bitte entweder eine Spalte für den Namen des Beteiligten oder die Spalten für Zahler und Empfänger wählen.
+The description must be an object.,Der Verwendungszweck muss ein Objekt sein.
+Unknown description format.,Unbekanntes Format des Verwendungszwecks.
+Unknown delimiter.,Unbekanntes Trennzeichen.
+The fee must be an object.,Die Gebühr muss ein Objekt sein.
+Fee,Gebühr
+Fee description,Gebührentext
+Fee reference,Gebührenreferenz
+Unknown row filter.,Unbekannter Zeilenfilter.
+The transaction id recipe must be an object.,Die Bildungsregel der Transaktions-ID muss ein Objekt sein.
+Id seed,ID-Ausgangswert
+Id columns,ID-Spalten
+The column mapping is not valid JSON.,Die Spaltenzuordnung ist kein gültiges JSON.
+{0} must be a text of at most {1} characters.,{0} muss ein Text mit höchstens {1} Zeichen sein.
+{0} must be a list of columns.,{0} muss eine Liste von Spalten sein.
+At most {0} row filters are allowed.,Höchstens {0} Zeilenfilter sind erlaubt.
+Filter column,Filterspalte
+Filter value,Filterwert
+The header row must be a number from 0 to {0}.,Die Kopfzeile muss eine Zahl von 0 bis {0} sein.
+Unknown field: {0},Unbekanntes Feld: {0}
+These columns are not in the file: {0},Diese Spalten stehen nicht in der Datei: {0}
+No amount,Kein Betrag
+Not an amount: {0},Kein Betrag: {0}
+(empty),(leer)
+{0} is missing,{0} fehlt
+Not a date in the format {0}: {1},Kein Datum im Format {0}: {1}
+Not a currency code: {0},Kein Währungscode: {0}
+Transaction ID {0} is in the file twice,Die Transaktions-ID {0} steht zweimal in der Datei
+"The plan names {0} documents, the confirmation says {1}. Nothing was deleted -- run the plan again and confirm the number it reports.","Der Plan nennt {0} Belege, die Bestätigung {1}. Nichts wurde gelöscht — lassen Sie den Plan erneut laufen und bestätigen Sie die Zahl, die er meldet."
+The follow-up field is not installed.,Das Feld für die Wiedervorlage ist nicht installiert.
+"Only a draft can be split. Cancel and amend the order, or enter the remainder as a new one.",Nur ein Entwurf lässt sich aufteilen. Stornieren und berichtigen Sie den Auftrag oder erfassen Sie den Rest als neuen.
+This order is within the limit; nothing to split.,Dieser Auftrag liegt innerhalb des Limits; nichts aufzuteilen.
+This order fits into one day after all.,Dieser Auftrag passt doch an einen Tag.
+"Split into {0} orders, one per day, each within the bank's limit.","In {0} Aufträge aufgeteilt, einer je Tag, jeder innerhalb des Banklimits."
+"{0} of the bank's {1} limit is left for {2}, this comes to {3}.","Vom Banklimit ({1}) sind für den {2} noch {0} frei, die Auswahl umfasst {3}."
+A single payment cannot be split: the bank allows at most {0} per order.,Eine einzelne Zahlung lässt sich nicht aufteilen: Die Bank erlaubt höchstens {0} je Auftrag.
+One of the payments is larger than the limit of {0} on its own. Splitting cannot help -- that payment has to be raised with the bank.,Eine der Zahlungen ist für sich allein größer als das Limit von {0}. Aufteilen hilft nicht — diese Zahlung muss mit der Bank geklärt werden.
+"The bank allows at most {0} per order, {1} is {2}.","Die Bank erlaubt höchstens {0} je Auftrag, {1} sind {2}."

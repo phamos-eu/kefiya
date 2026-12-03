@@ -2,6 +2,8 @@
 // For license information, please see license.txt
 
 const STATEMENT_STATUS_COLOR = {
+	Queued: "blue",
+	"In Progress": "blue",
 	Success: "green",
 	"Partial Success": "orange",
 	Error: "red",
@@ -104,6 +106,7 @@ kefiya.hub.register_view(
 				: [
 						[__("Bank Account"), esc(d.bank_account || "")],
 						[__("Status"), __(d.status || "Not Started")],
+						[__("Created as"), __(d.import_as || "Bank Transaction")],
 						[__("Records"), __("{0} of {1} imported", [d.imported_records || 0, d.payload_count || 0])],
 						[__("File"), d.import_file ? `<a href="${encodeURI(d.import_file)}" target="_blank" rel="noopener">${__("Download")}</a>` : "–"],
 				  ];
@@ -189,12 +192,21 @@ kefiya.hub.register_view(
 
 		async run_import(hub, name, kefiya_login) {
 			if (!this.sessions[name]) {
-				this.sessions[name] = new kefiya.hub.FintsSession({ scope: name, kefiya_login });
+				this.sessions[name] = new kefiya.hub.FintsSession({
+					scope: name,
+					kefiya_login,
+					// the import stopped for the TAN; now the bank lets it through
+					on_tan_resolved: () => this.run_import(hub, name, kefiya_login),
+				});
 			}
 			const { ok, message } = await this.sessions[name].run({
 				method: "kefiya.utils.client.import_fints_transactions",
 				args: { kefiya_import: name, kefiya_login, user_scope: name },
 			});
+			if (ok && message && message.tan_required) {
+				// the TAN prompt is up; on_tan_resolved runs the import again
+				return;
+			}
 			if (ok) {
 				const payments = (message && message.payments) || [];
 				frappe.show_alert({
@@ -222,18 +234,14 @@ kefiya.hub.register_view(
 					},
 					{
 						fieldname: "import_file",
-						label: __("Statement file (CSV)"),
+						label: __("Statement file (CSV, MT940, camt.053)"),
 						fieldtype: "Attach",
 						reqd: 1,
 					},
-					{
-						fieldname: "submit_after_success",
-						label: __("Submit the bank transactions"),
-						fieldtype: "Check",
-						default: 1,
-					},
+					// No "submit" checkbox: bookings are created as drafts.
+					// Submitting is an approval, given at the document.
 				],
-				primary_action_label: __("Import"),
+				primary_action_label: __("Next"),
 				primary_action: async (values) => {
 					const r = await frappe.call({
 						method: "frappe.client.insert",
@@ -247,21 +255,39 @@ kefiya.hub.register_view(
 						freeze: true,
 					});
 					dialog.hide();
-					// start_import reports its progress with frappe.publish_progress
-					await frappe.call({
-						method: "run_doc_method",
-						args: {
-							dt: "Kefiya Bank Statement Import",
-							dn: r.message.name,
-							method: "start_import",
-							args: {
-								file_url: values.import_file,
-								bank_account: values.bank_account,
-								company: hub.company,
-							},
-						},
+					const docname = r.message.name;
+					const doc_method = (method, args) =>
+						frappe.call({
+							method: "run_doc_method",
+							args: { dt: "Kefiya Bank Statement Import", dn: docname, method, args },
+							freeze: true,
+						});
+					// A file whose format is known (camt.053, MT940, the bank
+					// profiles) is read by that format, after a dry run. Any
+					// other CSV goes to the wizard: columns, rows and target
+					// are chosen there, and it runs the import.
+					const plan = (await doc_method("plan_import", { file_url: values.import_file })).message;
+					if (plan && plan.profile) {
+						const counts = __("Recognised format: {0}. {1} new, {2} already present.", [
+							frappe.utils.escape_html(plan.label || plan.profile),
+							plan.would_create || 0,
+							plan.duplicates || 0,
+						]);
+						frappe.confirm(`${counts}<br>${__("Import now? The bookings are created as drafts.")}`, async () => {
+							const done = (await doc_method("start_import", { file_url: values.import_file })).message || {};
+							frappe.show_alert({
+								message: __("{0} bookings created, {1} already present.", [done.created || 0, done.duplicates || 0]),
+								indicator: "green",
+							});
+							hub.refresh();
+						}, () => hub.refresh());
+						return;
+					}
+					new kefiya.hub.StatementWizard({
+						docname,
+						company: hub.company,
+						on_done: () => hub.refresh(),
 					});
-					hub.refresh();
 				},
 			});
 			dialog.show();

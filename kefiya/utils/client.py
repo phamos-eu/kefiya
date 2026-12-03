@@ -16,6 +16,7 @@ from kefiya.utils import account_classification, account_kind
 from kefiya.utils import fetch_rhythm
 from kefiya.utils import release_outcome
 from kefiya.utils import release_pacing
+from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
 
 def _use_tan_authentication(kefiya_login) -> bool:
@@ -74,18 +75,27 @@ def import_fints_transactions(kefiya_import, kefiya_login, user_scope):
     :type kefiya_import: str
     :type kefiya_login: str
     :type user_scopet: str
-    :return: List of max 10 transactions and all new payment entries
+    :return: List of max 10 transactions and all new payment entries, or
+        {"tan_required": True} when the bank wants a TAN first
     """
     # Permission gate: this contacts the bank and writes Bank Transactions,
     # so it needs write rights on the login -- a whitelisted endpoint is
     # otherwise callable by any logged-in user.
     frappe.has_permission("Kefiya Login", ptype="write",
                           doc=kefiya_login, throw=True)
+    from kefiya.utils.fints_controller import TanInteractionRequired
+
     FinTSController = _get_fints_controller(kefiya_login)
     interactive = {"docname": user_scope, "enabled": True}
 
-    return FinTSController(kefiya_login, interactive) \
-        .import_fints_transactions(kefiya_import)
+    try:
+        return FinTSController(kefiya_login, interactive) \
+            .import_fints_transactions(kefiya_import)
+    except TanInteractionRequired:
+        # The TAN prompt went out by socket. Return instead of raising, so the
+        # TAN request stored on the login is committed for the prompt's answer
+        # (client.resolve_tan_interaction); the form then starts the import again.
+        return {"tan_required": True}
 
 
 @frappe.whitelist()
@@ -2483,10 +2493,14 @@ def get_accounts(kefiya_login, user_scope):
 
     # New controller may raise TanInteractionRequired – we just ignore and let
     # the realtime handler + UI deal with it. Legacy controller won’t raise it.
+    # Load Accounts asks the bank, not the accounts saved on the login
+    reload = {"reload_accounts": True} if _use_tan_authentication(kefiya_login) else {}
+
     try:
         accounts = FinTSController(
             kefiya_login,
-            interactive
+            interactive,
+            **reload
         ).get_fints_accounts()
         # The bank answered, so its endpoint is right: a good moment to add
         # the bank logo if the login has none yet.
@@ -2689,7 +2703,7 @@ def create_mastercard_journal_entry_from_purchase_invoice(invoice_doc, bank_tran
         elif bt.withdrawal > 0:
             allocated_amount= -paid_amount # NEGATIVE to increase unallocated
     else: # create payment entry for normal purchase invoice
-        payment_entry_doc = frappe.call("erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry", "Purchase Invoice", invoice_doc.name)
+        payment_entry_doc = get_payment_entry("Purchase Invoice", invoice_doc.name)
         payment_entry_doc.payment_type = "Pay"
         payment_entry_doc.paid_amount = paid_amount
         payment_entry_doc.posting_date = bt.date
@@ -3069,19 +3083,17 @@ def get_bank_transaction_wizard_list(doctype, fields, filters, order_by, start, 
 	priority_filters = list(filters or []) + [[doctype, party_field, "in", list(priority_parties)]]
 	non_priority_filters = list(filters or []) + [[doctype, party_field, "not in", list(priority_parties)]]
 
-	# Count priority rows: pass only allowed args so "fields" is always a list of strings
-	_count_args = {
-		"doctype": doctype,
-		"fields": [f"`tab{doctype}`.name"],
-		"filters": priority_filters,
-		"order_by": None,
-		"start": 0,
-		"page_length": 0,
-		"run": 0,
-	}
-	partial_query = execute(**_count_args)
-	total_priority = int(
-		frappe.db.sql(f"""select count(*) from ( {partial_query} ) _p""")[0][0]
+	# Count priority rows with the same permission checks as the list. Not as
+	# count(*): Frappe 16 refuses SQL functions as strings, Frappe 15 needs them so.
+	total_priority = len(
+		execute(
+			doctype=doctype,
+			fields=[f"`tab{doctype}`.name"],
+			filters=priority_filters,
+			order_by=None,
+			start=0,
+			page_length=0,
+		)
 	)
 
 	if start >= total_priority:
@@ -3144,10 +3156,14 @@ def change_match_against(selected_match):
 
 
 @frappe.whitelist()
-def resolve_tan_interaction(fints_login: str, values: str | dict):
+def resolve_tan_interaction(fints_login: str, values: str | dict, user_scope: str | None = None):
     """
     When a user was requested to perform a 2FA, this method is called as a callback
     to resolve the interaction. If TAN is disabled, this is effectively a no-op.
+
+    :param fints_login: name of the Kefiya Login
+    :param user_scope: the form that asked (e.g. the Kefiya Import), so further
+        progress and TAN prompts reach it; defaults to the login
 
     :return: {"status": "submitted", "accounts": [...]} once the bank
         accepted the TAN and no further interaction is needed: the accounts
@@ -3174,14 +3190,15 @@ def resolve_tan_interaction(fints_login: str, values: str | dict):
         tan_mode = values["tan_mode"]
 
     tan_medium = values.get("tan_medium") if tan_mode else None
+    interactive = {"docname": user_scope or fints_login, "enabled": True}
 
     try:
         if values.get("mfa_confirmation"):
             # for tan generators, the TAN is permitted here (may also be empty for Mobile TAN 2.0)
-            controller = FinTSController(fints_login, {"docname": fints_login, "enabled": True}, tan_mode=tan_mode, tan_medium=tan_medium, tan=values.get("tan"))
+            controller = FinTSController(fints_login, interactive, tan_mode=tan_mode, tan_medium=tan_medium, tan=values.get("tan"))
         else:
             # get index of tan_mode in possible_tan_modes
-            controller = FinTSController(fints_login, {"docname": fints_login, "enabled": True}, tan_mode=tan_mode, tan_medium=tan_medium)
+            controller = FinTSController(fints_login, interactive, tan_mode=tan_mode, tan_medium=tan_medium)
     except TanInteractionRequired:
         # will have triggered user interaction via socket -- or, on a
         # decoupled procedure, the bank has not seen the release yet. Said

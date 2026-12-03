@@ -105,7 +105,7 @@ SYSTEM_ID_UNASSIGNED = "0"
 #: davon an. clear_fints_caches() raeumt die Liste mit weg -- dort hat ein
 #: Mensch "Verbindung zuruecksetzen" gedrueckt und will genau das, die
 #: Neuanmeldung des Geraets eingeschlossen.
-IDENTITY = ("iban_list", "account_iban", SYSTEM_ID_FIELD)
+IDENTITY = ("iban_list", "sepa_accounts", "account_iban", SYSTEM_ID_FIELD)
 
 
 def usable_system_id(value):

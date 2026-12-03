@@ -122,7 +122,9 @@ class FinTSController:
             )
         except Exception as e:
             frappe.throw(
-                _("Could not conntect to fints server with error<br>{0}").format(e)
+                _("Could not conntect to fints server with error<br>{0}").format(
+                    escape_html(str(e))
+                )
             )
 
     def __init_tan_processing(self):
@@ -173,7 +175,7 @@ class FinTSController:
                     throw_tan_authentication_required(self.kefiya_login, get_bank_answer(e))
                 frappe.throw(_(
                     "Could not load sepa accounts with error:<br>{0}"
-                ).format(e))
+                ).format(escape_html(str(e))))
 
     def __get_fints_account_by_key(self, key, value):
         try:
@@ -349,8 +351,11 @@ class FinTSController:
                 except Exception as e:
                     frappe.throw(_("Failed to attach file"), e)
 
-                first_txn = tansactions[0]
-                last_txn = tansactions[-1]
+                # Some banks (CAMT) nest one list of transactions per statement
+                # instead of returning one flat list (MT940), so tansactions[0]
+                # can itself be a list -> guard against both shapes here.
+                first_txn = tansactions[0][0] if isinstance(tansactions[0], list) else tansactions[0]
+                last_txn = tansactions[-1][-1] if isinstance(tansactions[-1], list) else tansactions[-1]
 
                 curr_doc.start_date = first_txn.get("date") or first_txn.get("ValueDate.Date")
                 curr_doc.end_date   = last_txn.get("date") or last_txn.get("ValueDate.Date")

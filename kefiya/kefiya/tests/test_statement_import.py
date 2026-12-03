@@ -338,7 +338,7 @@ class TestAFeedFromOutsideIsReadTheSameWay(unittest.TestCase):
 #: the shared constructor too, but that is its own piece of work and its own
 #: review. Listed here so it is a known debt rather than a blind spot.
 KNOWN_BUILDERS = [
-    "kefiya/utils/statement_import.py",
+    "kefiya/utils/statement_import/__init__.py",
     "kefiya/utils/import_bank_transaction.py",
     # The original's demo data for the Kefiya page (phamos-eu/kefiya#52).
     # Not a booking path: run by hand with bench execute, not whitelisted,

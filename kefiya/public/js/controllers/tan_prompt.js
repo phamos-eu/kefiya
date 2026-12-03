@@ -283,8 +283,11 @@ frappe.provide("kefiya");
             // Explicit feedback, because the run mutes the standard error box.
             frappe.call({
                 method: "kefiya.utils.client.resolve_tan_interaction",
+                // user_scope: the form that asked (a Kefiya Import, say),
+                // so the progress and a further prompt reach it again.
                 args: { fints_login: data.fints_login || data.docname,
-                        values: answer },
+                        values: answer,
+                        user_scope: data.docname || data.fints_login },
                 silent: true,
                 // done(ok). The flag is the whole point: it used to fire the
                 // same way whether the release went through or not, and the

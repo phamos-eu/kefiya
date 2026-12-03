@@ -1,9 +1,6 @@
 // Copyright (c) 2019, jHetzer and contributors
 // For license information, please see license.txt
 
-{% include "kefiya/public/js/controllers/fints_progress_log.js" %}
-{% include "kefiya/public/js/controllers/fints_interactive.js" %}
-
 frappe.ui.form.on('Kefiya Import', {
 	onload: function(frm) {
 		kefiya.interactive.progressbar(frm);
@@ -25,7 +22,7 @@ frappe.ui.form.on('Kefiya Import', {
 		);
 	},*/
 	refresh: function(frm) {
-		if(cur_frm.doc.__islocal == null){
+		if(frm.doc.__islocal == null){
 			frm.toggle_display("import_transaction",true);
 			if(frm.doc.kefiya_login && frm.doc.docstatus == 0){
 				frm.page.set_primary_action(__("Start Import"), function() {
@@ -84,7 +81,17 @@ frappe.ui.form.on('Kefiya Import', {
 				'user_scope': frm.docname,
 			},
 			always: () => kefiya.interactive.finish_progress(frm),
-			callback: function(/* r */) {
+			callback: function(r) {
+				// the bank wants a TAN first: the prompt comes by socket and
+				// starts the import again (kefiya.interactive.continue_after_tan)
+				if (r.message && r.message.tan_required) {
+					// also says what's going on if the socket prompt got lost
+					frappe.show_alert({
+						message: __("Your bank asks for a TAN before the import. Confirm it in the TAN dialog."),
+						indicator: "orange",
+					}, 10);
+					return;
+				}
 				frm.reload_doc();
 			}
 		});
