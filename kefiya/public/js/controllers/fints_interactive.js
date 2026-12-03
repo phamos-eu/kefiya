@@ -64,6 +64,14 @@ kefiya.interactive = {
 	continue_after_tan: function(frm, result) {
 		if (frm.doctype === "Kefiya Login" && result.accounts) {
 			frm.events.choose_account(frm, result.accounts);
+		} else if (frm.doctype === "Kefiya Import") {
+			// the import stopped for the TAN; now the bank lets it through
+			frm.events.call_import_transaction(frm);
+		} else if (frm.doctype !== "Kefiya Login") {
+			frappe.show_alert({
+				message: __("TAN confirmed. Start the import again."),
+				indicator: "green",
+			}, 10);
 		}
 	},
 
@@ -259,8 +267,10 @@ kefiya.interactive = {
 					frappe.call({
 						method: "kefiya.utils.client.resolve_tan_interaction",
 						args: {
-							fints_login: frm.doc.name,
+							// the prompt can come up on a Kefiya Import or Schedule, not only the login
+							fints_login: data.kefiya_login || frm.doc.kefiya_login || frm.doc.name,
 							values: { ...context, ...values },
+							user_scope: frm.doc.name,
 						},
 						always: () => kefiya.interactive.finish_progress(frm),
 					}).then((r) => {

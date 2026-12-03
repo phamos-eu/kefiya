@@ -15,6 +15,7 @@ import threading
 from dateutil.relativedelta import relativedelta
 from fints.client import FinTS3PinTanClient, FinTSClientMode, NeedTANResponse, NeedRetryResponse
 from fints.exceptions import FinTSClientPINError, FinTSClientTemporaryAuthError, FinTSSCARequiredError
+from fints.models import SEPAAccount
 
 from frappe import _
 from frappe.utils import now_datetime
@@ -229,16 +230,21 @@ def error_log_link(error_log_name):
     )
 
 
-def fetch_fints_transactions(client, account, start_date, end_date):
+def fetch_fints_transactions(client, account, start_date, end_date, on_dialog_start=None):
     """Fetch transactions and turn the bank's refusals into clear messages.
 
     Used by both controllers.
 
+    :param on_dialog_start: called once the dialog is open, before the fetch;
+        the TAN controller raises TanInteractionRequired there when the bank
+        wants a TAN for the dialog itself
     :return: Transactions as json object list
     """
     error_log = frappe._dict()
     try:
         with log_bank_traffic_on_error(client, _("Kefiya: Could not fetch transactions")) as error_log, client:
+            if on_dialog_start:
+                on_dialog_start()
             try:
                 transactions = client.get_transactions(account, start_date, end_date)
             except FinTSSCARequiredError:
@@ -248,7 +254,7 @@ def fetch_fints_transactions(client, account, start_date, end_date):
             return json.loads(
                 json.dumps(transactions, cls=mt940.JSONEncoder)
             )
-    except FetchFailed:
+    except (FetchFailed, TanInteractionRequired):
         raise
     except Exception:
         if not error_log.bank_errors:
@@ -308,7 +314,15 @@ def tan_challenge(response):
 
 
 class FinTSController:
-    def __init__(self, kefiya_login_docname:str, interactive:bool=False, tan_mode:str=None, tan_medium:str=None, tan:str=...):
+    reload_accounts = False
+
+    def __init__(self, kefiya_login_docname:str, interactive:bool=False, tan_mode:str=None, tan_medium:str=None, tan:str=..., reload_accounts:bool=False):
+        """
+        :param tan: the TAN (or empty, for an app confirmation) from the TAN prompt;
+            left out for every other request
+        :param reload_accounts: load the accounts from the bank even if the login
+            has them saved (Load Accounts)
+        """
         self.kefiya_login = frappe.get_doc("Kefiya Login", kefiya_login_docname)
 
         # If this is load during a user interaction, verify its permissions (ignore for scheduled background tasks)
@@ -317,9 +331,17 @@ class FinTSController:
 
         self.name = self.kefiya_login.name
         self.interactive = FinTSInteractive(interactive)
+        self.interactive.kefiya_login = self.name
+        self.reload_accounts = reload_accounts
 
         with explain_login_rejection(self.name):
             self.__init_fints_connection()
+
+            # Only the TAN prompt answers a stored TAN request. Any other request
+            # starts over: the stored one may be stale (prompt closed, dialog
+            # timed out at the bank), and resuming it fails until Reset Connection.
+            if tan is ... and self.kefiya_login.stored_tan_blob:
+                self.__discard_tan_request()
 
             # If state is new and did not setup tan requirements, init tan mode (and probably ask user for mode and medium).
             if self.__init_tan_mode(tan_mode, tan_medium, tan) is False:
@@ -492,6 +514,28 @@ class FinTSController:
 
         return True
 
+    def __discard_tan_request(self):
+        """Forget a stored TAN request and its paused dialog."""
+        self.kefiya_login.stored_tan_blob = None
+        self.kefiya_login.stored_tan_state_decoupled = None
+        self.kefiya_login.stored_dialog_blob = None
+        self.kefiya_login.save()
+
+    def __raise_if_tan_requested(self):
+        """Ask the user for a TAN if the bank wants one for the dialog just opened."""
+        if self.is_tan_required_and_requested(self.fints_connection.init_tan_response):
+            raise TanInteractionRequired()
+
+    def __saved_sepa_accounts(self):
+        """The accounts saved at the last account load, or None."""
+        saved = self.kefiya_login.get("sepa_accounts")
+        if not saved:
+            return None
+        try:
+            return [SEPAAccount(**account) for account in json.loads(saved)] or None
+        except (ValueError, TypeError):
+            return None
+
     def ask_for_tan(self, response, *, decoupled=None, possible_tan_modes=None, possible_tan_mediums=None):
         if response:
             self.__persist_fints_state(response)
@@ -511,11 +555,12 @@ class FinTSController:
         if hasattr(self, 'fints_accounts'):
             return True
 
-        if self.kefiya_login.iban_list:
-            cached_accounts = json.loads(self.kefiya_login.iban_list)
-            if cached_accounts and isinstance(cached_accounts[0], dict):
-                self.fints_accounts = [frappe._dict(acc) for acc in cached_accounts]
-                return True
+        # Saved accounts spare an import a second bank dialog, and with it a
+        # second chance for the bank to ask for a TAN
+        saved_accounts = None if self.reload_accounts else self.__saved_sepa_accounts()
+        if saved_accounts:
+            self.fints_accounts = saved_accounts
+            return True
 
         error_log = frappe._dict()
         try:
@@ -532,6 +577,9 @@ class FinTSController:
                 self.fints_accounts = accounts_response
                 self.kefiya_login.iban_list = json.dumps(
                     [a.iban for a in self.fints_accounts if getattr(a, "iban", None)]
+                )
+                self.kefiya_login.sepa_accounts = json.dumps(
+                    [a._asdict() for a in self.fints_accounts]
                 )
 
                 # Reading the accounts is part of the first initialization. So after this was successful, the
@@ -660,7 +708,8 @@ class FinTSController:
         account = self.get_fints_account_by_iban(
             self.kefiya_login.account_iban)
         return fetch_fints_transactions(
-            self.fints_connection, account, start_date, end_date
+            self.fints_connection, account, start_date, end_date,
+            on_dialog_start=self.__raise_if_tan_requested,
         )
 
     def import_fints_transactions(self, kefiya_import):
@@ -735,8 +784,8 @@ class FinTSController:
                 "payments": new_bank_transactions,
                 # "assignment": auto_assignment
             }
-        except FetchFailed:
-            # Already a clear message for the user; don't wrap it
+        except (FetchFailed, TanInteractionRequired):
+            # A clear message for the user, or the TAN prompt is on its way; don't wrap it
             raise
         except Exception as e:
             frappe.throw(_(
@@ -753,6 +802,8 @@ class FinTSInteractive:
             self.docname = configuration["docname"]
             self.enabled = configuration["enabled"]
         self.progress = 0
+        # the login the prompt's TAN is for; docname may be another form (Kefiya Import)
+        self.kefiya_login = None
 
     def set_interactive_mode(self, enable):
         """Turn on/off interactive mode.
@@ -826,6 +877,7 @@ class FinTSInteractive:
         if self.enabled:
             params = {
                         "docname": self.docname,
+                        "kefiya_login": self.kefiya_login,
                         "possible_tan_modes": possible_tan_modes,
                         "possible_tan_mediums": possible_tan_mediums,
                         "challenge": challenge,

@@ -192,12 +192,21 @@ kefiya.hub.register_view(
 
 		async run_import(hub, name, kefiya_login) {
 			if (!this.sessions[name]) {
-				this.sessions[name] = new kefiya.hub.FintsSession({ scope: name, kefiya_login });
+				this.sessions[name] = new kefiya.hub.FintsSession({
+					scope: name,
+					kefiya_login,
+					// the import stopped for the TAN; now the bank lets it through
+					on_tan_resolved: () => this.run_import(hub, name, kefiya_login),
+				});
 			}
 			const { ok, message } = await this.sessions[name].run({
 				method: "kefiya.utils.client.import_fints_transactions",
 				args: { kefiya_import: name, kefiya_login, user_scope: name },
 			});
+			if (ok && message && message.tan_required) {
+				// the TAN prompt is up; on_tan_resolved runs the import again
+				return;
+			}
 			if (ok) {
 				const payments = (message && message.payments) || [];
 				frappe.show_alert({

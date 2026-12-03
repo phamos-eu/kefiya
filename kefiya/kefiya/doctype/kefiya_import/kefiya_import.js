@@ -81,7 +81,17 @@ frappe.ui.form.on('Kefiya Import', {
 				'user_scope': frm.docname,
 			},
 			always: () => kefiya.interactive.finish_progress(frm),
-			callback: function(/* r */) {
+			callback: function(r) {
+				// the bank wants a TAN first: the prompt comes by socket and
+				// starts the import again (kefiya.interactive.continue_after_tan)
+				if (r.message && r.message.tan_required) {
+					// also says what's going on if the socket prompt got lost
+					frappe.show_alert({
+						message: __("Your bank asks for a TAN before the import. Confirm it in the TAN dialog."),
+						indicator: "orange",
+					}, 10);
+					return;
+				}
 				frm.reload_doc();
 			}
 		});
