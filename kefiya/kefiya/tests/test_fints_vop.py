@@ -92,7 +92,7 @@ class TestACopyKnowsWhatItIsACopyOf(unittest.TestCase):
             return handle.read()
 
     def test_it_names_the_release_it_was_taken_from(self):
-        self.assertIn('KNOWN_GOOD = ("5.0.0b1", "5.0.0")', self._source())
+        self.assertIn('KNOWN_GOOD = ("5.0.0b1", "5.0.0", "5.0.1")', self._source())
 
     def test_another_release_gets_the_library_method(self):
         """A stale copy of a payment path is worse than a missing feature."""
