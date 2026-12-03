@@ -27,6 +27,7 @@ class KefiyaLogin(Document):
         self.stored_tan_blob = None
         self.stored_tan_state_decoupled = None
         self.iban_list = None
+        self.sepa_accounts = None
         self.account_iban = None
 
     @property
