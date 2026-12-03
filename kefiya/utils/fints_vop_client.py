@@ -45,7 +45,13 @@ from kefiya.utils.fints_vop import (CONFIRMATION_DEMANDED,
 #: -- including the two faults corrected below -- so the copy is as valid
 #: against one as against the other. Anything after that has to be diffed
 #: again before it goes on this list.
-KNOWN_GOOD = ("5.0.0b1", "5.0.0")
+#:
+#: 5.0.1 was diffed against 5.0.0 on 03.12.2026: in client.py only comments
+#: and docstrings (warnings not to load a parked dialog from untrusted data);
+#: send_tan and the VoP branch unchanged. The one behavioural change is in
+#: connection.py -- a network failure now arrives as FinTSConnectionError
+#: instead of a requests exception -- which this copy does not touch.
+KNOWN_GOOD = ("5.0.0b1", "5.0.0", "5.0.1")
 
 def installed_version():
     """The python-fints release actually installed, or None."""

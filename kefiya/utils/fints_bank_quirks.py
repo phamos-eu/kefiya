@@ -2,11 +2,12 @@
 # Copyright (c) 2026, Phamos GmbH and contributors
 # For license information, please see license.txt
 
-"""What one bank does differently from the FinTS spec as python-fints reads it.
+"""What banks do differently from the FinTS spec as python-fints reads it.
 
-Only for the banks named here, and only what was seen from them. Every other
-bank keeps the library's behaviour unchanged: these are the paths that send
-money, and a "harmless" change for all banks would be tested by none of them.
+Only for the banks named here, and only what was seen from them -- with one
+exception, quirk 4, which goes to every bank for the reasons given there.
+These are the paths that send money: a change for all banks needs a reason
+found outside this code base, not only "it is harmless".
 
 Consorsbank (BLZ 76030080), as described and verified against the bank in the
 open python-fints pull request raphaelm/python-fints#218:
@@ -24,6 +25,20 @@ open python-fints pull request raphaelm/python-fints#218:
    ended the dialog with 9800 / 9120.
 3. Two-step TAN for statements, balances and transfers. HIPINS says HKKAZ:N,
    yet the bank refuses those without HKTAN (9075).
+4. Full account in KTI1 -- for EVERY bank, not only Consorsbank. The library
+   fills the international account (KTI1, used by HKKAZ7, HKSAL7, HKCCS,
+   ...) with IBAN and BIC only. Consorsbank wants the account number,
+   sub-account and bank code as well (same pull request). Measured on
+   03.12.2026 at a Consorsbank access: HKKAZ7 with IBAN and BIC only, sent
+   with HKTAN, was answered 9050 for the message and 9010 "Verarbeitung
+   nicht moeglich" for the HKKAZ -- after a login that had gone through.
+
+   Sent to all banks because others ask for the same: other FinTS clients
+   report Postbank (9210, national account required), norisbank and
+   Deutsche Bank refusing IBAN/BIC alone, and send the full form
+   iban:bic:number:sub:280:blz for HKSAL7/HKKAZ7. The spec allows both
+   parts side by side; a refusal of the full form was not found
+   (researched 03.12.2026). python-fints 5.0.1 still sends IBAN/BIC only.
 
 This module imports neither controller and nothing from frappe, so both can
 use it and the tests can load it without a bench.
@@ -70,6 +85,45 @@ try:
                     SecurityMethod.PIN, 2)
 except Exception:  # python-fints missing or moved: the library's behaviour
     SignedAsTwoStep = None
+
+
+def complete_international_account(segment, known_accounts=None):
+    """Quirk 4: fill account number, sub-account and bank code into a KTI1.
+
+    Taken from the SEPA account the call was made for, if it is known by its
+    IBAN; otherwise read from a German IBAN itself (bank code in places 5-12,
+    account number in 13-22). Anything else is left as it is.
+
+    :return: True if the segment was changed
+    """
+    account = getattr(segment, "account", None)
+    if account is None or type(account).__name__ != "KTI1":
+        return False
+    iban = str(getattr(account, "iban", "") or "").replace(" ", "").upper()
+    if not iban or getattr(account, "account_number", None):
+        return False
+
+    known = (known_accounts or {}).get(iban)
+    if known is not None and getattr(known, "accountnumber", None) \
+            and getattr(known, "blz", None):
+        number = str(known.accountnumber)
+        subaccount = getattr(known, "subaccount", None)
+        bank_code = str(known.blz)
+    elif iban.startswith("DE") and len(iban) == 22:
+        number = iban[12:].lstrip("0") or "0"
+        subaccount = None
+        bank_code = iban[4:12]
+    else:
+        return False
+
+    from fints.formals import BankIdentifier
+    account.account_number = number
+    if subaccount:
+        account.subaccount_number = subaccount
+    account.bank_identifier = BankIdentifier(
+        country_identifier=BankIdentifier.COUNTRY_ALPHA_TO_NUMERIC["DE"],
+        bank_code=bank_code)
+    return True
 
 
 def with_bank_quirks(base):
@@ -133,6 +187,30 @@ def with_bank_quirks(base):
 
             dialog.init = init
             return dialog
+
+        def _remember_account(self, account):
+            iban = str(getattr(account, "iban", "") or "").replace(" ", "").upper()
+            if iban:
+                if not isinstance(getattr(self, "quirk_accounts", None), dict):
+                    self.quirk_accounts = {}
+                self.quirk_accounts[iban] = account
+
+        def _get_transactions_mt940(self, dialog, hkkaz, account, *args, **kwargs):
+            self._remember_account(account)
+            return super()._get_transactions_mt940(dialog, hkkaz, account, *args, **kwargs)
+
+        def _get_transactions_xml(self, dialog, hkcaz, account, *args, **kwargs):
+            self._remember_account(account)
+            return super()._get_transactions_xml(dialog, hkcaz, account, *args, **kwargs)
+
+        def _send_with_possible_retry(self, dialog, command_seg, resume_func):
+            # quirk 4, every bank
+            try:
+                complete_international_account(
+                    command_seg, getattr(self, "quirk_accounts", None))
+            except Exception:
+                pass  # the library's segment, as it would have gone anyway
+            return super()._send_with_possible_retry(dialog, command_seg, resume_func)
 
         def _need_twostep_tan_for_segment(self, seg):
             # quirk 3
