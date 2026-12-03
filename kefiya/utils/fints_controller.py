@@ -110,6 +110,50 @@ def _is_missing_bank_parameters(exc):
     return "could not fetch BPD" in text
 
 
+def bank_refusal_text(connection, intro, overrides=None):
+    """What the bank actually refused, for the screen -- or None.
+
+    python-fints answers every 9010 with "Error during dialog initialization,
+    could not fetch BPD. Please check that you passed the correct bank
+    identifier ...", whichever segment the bank meant. On 03.12.2026 a
+    refused statement fetch reached the user as "Die Umsaetze liessen sich
+    nicht lesen" plus that sentence: wrong twice, nothing was misread and the
+    bank identifier was right. The connection keeps the bank's own lines
+    (fints_vop_client: last_said), and those are what is shown here -- the
+    9xxx ones, with the next step for the codes this app knows.
+
+    Account numbers in the bank's wording are masked like everywhere else.
+    None when no refusal was recorded; then the caller keeps its own message.
+    """
+    import re
+
+    said = getattr(connection, "last_said", None) or ()
+    lines = []
+    for entry in said:
+        try:
+            code, text = str(entry[0]).strip(), str(entry[1] or "").strip()
+        except Exception:
+            continue
+        if not code.startswith("9") or (code, text) in lines:
+            continue
+        lines.append((code, text))
+    if not lines:
+        return None
+
+    def masked(text):
+        text = re.sub(r"\b[A-Z]{2}\d{2}[A-Za-z0-9]{8,26}\b",
+                      lambda m: mask_iban(m.group(0)), text)
+        return re.sub(r"\b\d{8,}\b", lambda m: "..." + m.group(0)[-4:], text)
+
+    message = intro + "<br>" + "<br>".join(
+        "{0}: {1}".format(code, frappe.utils.escape_html(masked(text)))
+        for code, text in lines)
+    verdict = {"lines": [{"code": code} for code, _text in lines]}
+    for hint in fints_response.advice(verdict, overrides):
+        message += "<br><br>" + _(hint)
+    return message
+
+
 #: The bank checked the payee and now wants that check confirmed.
 VOP_CONFIRMATION_DEMANDED = "3945"
 
@@ -2961,7 +3005,29 @@ class FinTSController(TanSession):
                         + str(fints_vop_client.what_was_sent(connection))
             except Exception:
                 pass  # the failure itself must still be logged and thrown
+            # A refusal by the bank is said as one, in the bank's words --
+            # not as "could not be read" plus python-fints' sentence about a
+            # wrong bank identifier (see bank_refusal_text).
+            refusal = None
+            if _is_missing_bank_parameters(e):
+                try:
+                    refusal = bank_refusal_text(
+                        getattr(self, "fints_connection", None),
+                        _("Your bank refused to send the transactions:"),
+                        {"9010": _(
+                            "If the From Date is more than 90 days ago,"
+                            " choose a later one."
+                        )},
+                    )
+                except Exception:
+                    refusal = None  # the failure itself must still be thrown
+            if refusal:
+                note = frappe.utils.strip_html(refusal.replace("<br>", "\n")) \
+                    + "\n\n" + note
             _persist.log_failed_fetch(self.kefiya_login.name, note=note)
+            if refusal:
+                frappe.throw(refusal, exc=FetchRefused,
+                             title=_("Bank Refused Request"))
             frappe.throw(_(
                 "Error parsing transactions<br>{0}"
             ).format(str(e)), frappe.get_traceback())
