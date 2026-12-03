@@ -117,13 +117,13 @@ class TestTheWholeAccountIsSent(unittest.TestCase):
         self.assertFalse(fints_bank_quirks.complete_international_account(seg))
         self.assertIsNone(seg.account.account_number)
 
-    def test_only_consorsbank_gets_it(self):
+    def test_every_bank_gets_it(self):
         class _Base:
             def _send_with_possible_retry(self, dialog, command_seg, resume_func):
                 return command_seg
 
         for bank, expected in ((fints_bank_quirks.CONSORSBANK, "1234567"),
-                               (OTHER_BANK, None)):
+                               (OTHER_BANK, "1234567")):
             cls = fints_bank_quirks.with_bank_quirks(_Base)
             client = cls()
             client.bank_identifier = type("B", (), {"bank_code": bank})()

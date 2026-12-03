@@ -2,11 +2,12 @@
 # Copyright (c) 2026, Phamos GmbH and contributors
 # For license information, please see license.txt
 
-"""What one bank does differently from the FinTS spec as python-fints reads it.
+"""What banks do differently from the FinTS spec as python-fints reads it.
 
-Only for the banks named here, and only what was seen from them. Every other
-bank keeps the library's behaviour unchanged: these are the paths that send
-money, and a "harmless" change for all banks would be tested by none of them.
+Only for the banks named here, and only what was seen from them -- with one
+exception, quirk 4, which goes to every bank for the reasons given there.
+These are the paths that send money: a change for all banks needs a reason
+found outside this code base, not only "it is harmless".
 
 Consorsbank (BLZ 76030080), as described and verified against the bank in the
 open python-fints pull request raphaelm/python-fints#218:
@@ -24,13 +25,20 @@ open python-fints pull request raphaelm/python-fints#218:
    ended the dialog with 9800 / 9120.
 3. Two-step TAN for statements, balances and transfers. HIPINS says HKKAZ:N,
    yet the bank refuses those without HKTAN (9075).
-4. Full account in KTI1. The library fills the international account (KTI1,
-   used by HKKAZ7, HKSAL7, ...) with IBAN and BIC only. Consorsbank wants the
-   account number, sub-account and bank code as well (same pull request).
-   Measured on 03.12.2026 at a Consorsbank access: HKKAZ7 with IBAN and BIC
-   only, sent with HKTAN, was answered 9050 for the message and 9010
-   "Verarbeitung nicht moeglich" for the HKKAZ -- after a login that had
-   gone through.
+4. Full account in KTI1 -- for EVERY bank, not only Consorsbank. The library
+   fills the international account (KTI1, used by HKKAZ7, HKSAL7, HKCCS,
+   ...) with IBAN and BIC only. Consorsbank wants the account number,
+   sub-account and bank code as well (same pull request). Measured on
+   03.12.2026 at a Consorsbank access: HKKAZ7 with IBAN and BIC only, sent
+   with HKTAN, was answered 9050 for the message and 9010 "Verarbeitung
+   nicht moeglich" for the HKKAZ -- after a login that had gone through.
+
+   Sent to all banks because others ask for the same: other FinTS clients
+   report Postbank (9210, national account required), norisbank and
+   Deutsche Bank refusing IBAN/BIC alone, and send the full form
+   iban:bic:number:sub:280:blz for HKSAL7/HKKAZ7. The spec allows both
+   parts side by side; a refusal of the full form was not found
+   (researched 03.12.2026). python-fints 5.0.1 still sends IBAN/BIC only.
 
 This module imports neither controller and nothing from frappe, so both can
 use it and the tests can load it without a bench.
@@ -196,10 +204,12 @@ def with_bank_quirks(base):
             return super()._get_transactions_xml(dialog, hkcaz, account, *args, **kwargs)
 
         def _send_with_possible_retry(self, dialog, command_seg, resume_func):
-            # quirk 4
-            if is_consorsbank(self):
+            # quirk 4, every bank
+            try:
                 complete_international_account(
                     command_seg, getattr(self, "quirk_accounts", None))
+            except Exception:
+                pass  # the library's segment, as it would have gone anyway
             return super()._send_with_possible_retry(dialog, command_seg, resume_func)
 
         def _need_twostep_tan_for_segment(self, seg):
