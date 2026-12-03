@@ -1,10 +1,6 @@
 // Copyright (c) 2019, jHetzer and contributors
 // For license information, please see license.txt
 
-{% include "kefiya/public/js/controllers/fints_progress_log.js" %}
-{% include "kefiya/public/js/controllers/fints_interactive.js" %}
-{% include "kefiya/public/js/controllers/account_capabilities.js" %}
-
 frappe.ui.form.on('Kefiya Login', {
 	onload: function(frm) {
 		kefiya.interactive.progressbar(frm);

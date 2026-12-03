@@ -333,7 +333,16 @@ def _advice_block(verdict):
 
 
 class FinTSController(TanSession):
-    def __init__(self, kefiya_login_docname:str, interactive:bool=False, tan_mode:str=None, tan_medium:str=None, tan:str=...):
+    reload_accounts = False
+
+    def __init__(self, kefiya_login_docname:str, interactive:bool=False, tan_mode:str=None, tan_medium:str=None, tan:str=..., reload_accounts:bool=False):
+        """
+        :param tan: the TAN (or empty, for an app confirmation) from the TAN prompt;
+            left out for every other request
+        :param reload_accounts: load the accounts from the bank even if the login
+            has them saved (Load Accounts)
+        """
+        self.reload_accounts = reload_accounts
         self.kefiya_login = frappe.get_doc("Kefiya Login", kefiya_login_docname)
 
         # If this is load during a user interaction, verify its permissions (ignore for scheduled background tasks)
@@ -349,6 +358,13 @@ class FinTSController(TanSession):
 
         with explain_login_rejection(self.name):
             self.__init_fints_connection()
+
+            # The original (phamos, 03.12.2026) discards a stored TAN request
+            # here for every request that brings no TAN. Not taken over: a
+            # parked release is resumed by the fetch and the transfer paths as
+            # well (decoupled confirmation, send_transfer_tan), and throwing it
+            # away there loses the state of an order the bank may be holding.
+            # A stale request is discarded below, by its age.
 
             # If state is new and did not setup tan requirements, init tan mode (and probably ask user for mode and medium).
             #
@@ -623,7 +639,9 @@ class FinTSController(TanSession):
             )
         except Exception as e:
             frappe.throw(
-                _("Could not conntect to fints server with error<br>{0}").format(e)
+                _("Could not conntect to fints server with error<br>{0}").format(
+                    frappe.utils.escape_html(str(e))
+                )
             )
 
         # The library posts every message without a timeout; give it one before
@@ -1181,6 +1199,17 @@ class FinTSController(TanSession):
 
         return True
 
+    def __saved_sepa_accounts(self):
+        """The accounts saved at the last account load, or None."""
+        saved = self.kefiya_login.get("sepa_accounts")
+        if not saved:
+            return None
+        try:
+            from fints.models import SEPAAccount
+            return [SEPAAccount(**account) for account in json.loads(saved)] or None
+        except (ValueError, TypeError):
+            return None
+
     def __fetch_fints_accounts(self) -> bool:
         """Fetch FinTS Accounts.
 
@@ -1189,11 +1218,12 @@ class FinTSController(TanSession):
         if hasattr(self, 'fints_accounts'):
             return True
 
-        if self.kefiya_login.iban_list:
-            cached_accounts = json.loads(self.kefiya_login.iban_list)
-            if cached_accounts and isinstance(cached_accounts[0], dict):
-                self.fints_accounts = [frappe._dict(acc) for acc in cached_accounts]
-                return True
+        # Saved accounts spare an import a second bank dialog, and with it a
+        # second chance for the bank to ask for a TAN
+        saved_accounts = None if self.reload_accounts else self.__saved_sepa_accounts()
+        if saved_accounts:
+            self.fints_accounts = saved_accounts
+            return True
 
         error_log = frappe._dict()
         try:
@@ -1210,6 +1240,9 @@ class FinTSController(TanSession):
                 self.fints_accounts = accounts_response
                 self.kefiya_login.iban_list = json.dumps(
                     [a.iban for a in self.fints_accounts if getattr(a, "iban", None)]
+                )
+                self.kefiya_login.sepa_accounts = json.dumps(
+                    [a._asdict() for a in self.fints_accounts]
                 )
 
                 # Reading the accounts is part of the first initialization. So after this was successful, the
@@ -1231,7 +1264,9 @@ class FinTSController(TanSession):
                 # resync needed); fints goes on anyway and only gets HTTP 400 back
                 message = bank_refusal_message(_("Your bank refused to load the accounts:"), error_log)
             else:
-                message = _("Could not load sepa accounts with error:<br>{0}").format(e)
+                message = _("Could not load sepa accounts with error:<br>{0}").format(
+                    frappe.utils.escape_html(str(e))
+                )
                 if error_log.name:
                     message += error_log_link(error_log.name)
             frappe.throw(message)
@@ -2855,8 +2890,13 @@ class FinTSController(TanSession):
                 except Exception as e:
                     frappe.throw(_("Failed to attach file"), e)
 
-                curr_doc.start_date = tansactions[0]["date"]
-                curr_doc.end_date = tansactions[-1]["date"]
+                # Some banks (CAMT) nest one list of transactions per statement
+                # instead of returning one flat list (MT940), so tansactions[0]
+                # can itself be a list -> guard against both shapes here.
+                first_txn = tansactions[0][0] if isinstance(tansactions[0], list) else tansactions[0]
+                last_txn = tansactions[-1][-1] if isinstance(tansactions[-1], list) else tansactions[-1]
+                curr_doc.start_date = first_txn.get("date") or first_txn.get("ValueDate.Date")
+                curr_doc.end_date = last_txn.get("date") or last_txn.get("ValueDate.Date")
 
                 importer = ImportBankTransaction(self.kefiya_login, self.interactive)
                 # Banks differ in transaction format: Atruvia/VR deliver CAMT
@@ -2922,8 +2962,8 @@ class FinTSController(TanSession):
                 "payments": new_bank_transactions,
                 # "assignment": auto_assignment
             }
-        except FetchFailed:
-            # Already a clear message for the user; don't wrap it
+        except (FetchFailed, TanInteractionRequired):
+            # A clear message for the user, or the TAN prompt is on its way; don't wrap it
             raise
         except TanInteractionRequired:
             # Not a parsing error: the bank wants the session authenticated

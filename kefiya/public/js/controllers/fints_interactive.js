@@ -31,7 +31,9 @@ kefiya.interactive = {
 	 */
 	use_tan_and_try_again: async function(kefiya_login) {
 		frappe.hide_msgprint();
-		const frm = cur_frm;
+		// The form on screen, if any: frappe.views.formview keeps one per doctype
+		const [view, doctype] = frappe.get_route();
+		const frm = view === "Form" ? frappe.views.formview[doctype]?.frm : null;
 
 		if (frm && frm.doctype === "Kefiya Login" && frm.docname === kefiya_login) {
 			// set_value + save keeps other unsaved edits on the form
@@ -62,6 +64,14 @@ kefiya.interactive = {
 	continue_after_tan: function(frm, result) {
 		if (frm.doctype === "Kefiya Login" && result.accounts) {
 			frm.events.choose_account(frm, result.accounts);
+		} else if (frm.doctype === "Kefiya Import") {
+			// the import stopped for the TAN; now the bank lets it through
+			frm.events.call_import_transaction(frm);
+		} else if (frm.doctype !== "Kefiya Login") {
+			frappe.show_alert({
+				message: __("TAN confirmed. Start the import again."),
+				indicator: "green",
+			}, 10);
 		}
 	},
 

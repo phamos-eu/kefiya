@@ -156,7 +156,7 @@ class TestZweiGleicheBuchungen(unittest.TestCase):
         self.assertEqual(wiederholung("abc", 0), "abc")
 
     def test_der_import_zaehlt_statt_zu_verwerfen(self):
-        quelle = _py("utils", "statement_import.py")
+        quelle = _py("utils", "statement_import", "__init__.py")
         book = _funktion(quelle, "book_entries")
         self.assertNotIn("reference in seen", book)
         self.assertIn("seen[reference] = seen.get(reference, 0) + 1", book)

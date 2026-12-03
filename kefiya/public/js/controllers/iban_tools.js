@@ -4,45 +4,71 @@
 frappe.provide("kefiya.iban_tools");
 
 kefiya.iban_tools = {
-	// https://stackoverflow.com/questions/21928083/iban-validation-check
-	isValidIBANNumber: function(input) {
-		var CODE_LENGTHS = {
-			AD: 24, AE: 23, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29,
-			CH: 21, CR: 21, CY: 28, CZ: 24, DE: 22, DK: 18, DO: 28, EE: 20, ES: 24,
-			FI: 18, FO: 18, FR: 27, GB: 22, GI: 23, GL: 18, GR: 27, GT: 28, HR: 21,
-			HU: 28, IE: 22, IL: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28,
-			LI: 21, LT: 20, LU: 20, LV: 21, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27,
-			MT: 31, MU: 30, NL: 18, NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29,
-			RO: 24, RS: 22, SA: 24, SE: 24, SI: 19, SK: 24, SM: 27, TN: 24, TR: 26
-		};
-		// var iban = String(input).toUpperCase().replace(/[^A-Z0-9]/g, ''), // keep only alphanumeric characters
-		var iban = String(input).toUpperCase(), // keep only alphanumeric characters
-			code = iban.match(/^([A-Z]{2})(\\\\d{2})([A-Z\\\\d]+)$/), // match and capture (1) the country code, (2) the check digits, and (3) the rest
-			digits;
-		// check syntax and length
-		if (!code || iban.length !== CODE_LENGTHS[code[1]]) {
+	// Length of the IBAN per country, as listed in the SWIFT IBAN Registry
+	ibanLengths: {
+		15: ["NO"],
+		16: ["BE"],
+		18: ["DK", "FI", "FO", "GL", "NL"],
+		19: ["MK", "SI"],
+		20: ["AT", "BA", "EE", "KZ", "LT", "LU"],
+		21: ["CH", "CR", "HR", "LI", "LV"],
+		22: ["BG", "BH", "DE", "GB", "IE", "ME", "RS"],
+		23: ["AE", "GI", "IL"],
+		24: ["AD", "CZ", "ES", "MD", "PK", "RO", "SA", "SE", "SK", "TN"],
+		25: ["PT"],
+		26: ["IS", "TR"],
+		27: ["FR", "GR", "IT", "MC", "MR", "SM"],
+		28: ["AL", "AZ", "CY", "DO", "GT", "HU", "LB", "PL"],
+		29: ["BR", "PS", "QA"],
+		30: ["JO", "KW", "MU"],
+		31: ["MT"],
+	},
+
+	// Whether value is an IBAN of a known country with a correct check sum.
+	// Spaces are allowed, as IBANs are often written in groups of four.
+	isValidIBANNumber: function(value) {
+		const iban = String(value || "").replace(/\s+/g, "").toUpperCase();
+		if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/.test(iban)) {
 			return false;
 		}
-		// rearrange country code and check digits, and convert chars to ints
-		digits = (code[3] + code[1] + code[2]).replace(/[A-Z]/g, function (letter) {
-			return letter.charCodeAt(0) - 55;
-		});
-		// final check
-		return kefiya.iban_tools.mod97(digits);
-	},
-	mod97: function(string) {
-		var checksum = string.slice(0, 2), fragment;
-		for (var offset = 2; offset < string.length; offset += 7) {
-			fragment = String(checksum) + string.substring(offset, offset + 7);
-			checksum = parseInt(fragment, 10) % 97;
+		const country = iban.slice(0, 2);
+		const length = Object.keys(kefiya.iban_tools.ibanLengths).find(
+			(len) => kefiya.iban_tools.ibanLengths[len].includes(country)
+		);
+		if (Number(length) !== iban.length) {
+			return false;
 		}
-		return checksum;
+
+		// ISO 13616: country code and check digits go to the end, every letter
+		// becomes a number from 10 (A) to 35 (Z), and the whole number divided
+		// by 97 leaves 1. The remainder is taken digit by digit, as the number
+		// is too long for a JavaScript number.
+		let remainder = 0;
+		for (const char of iban.slice(4) + iban.slice(0, 4)) {
+			const number = parseInt(char, 36);
+			remainder = (remainder * (number < 10 ? 10 : 100) + number) % 97;
+		}
+		return remainder === 1;
 	},
 	// https://github.com/jquery-validation/jquery-validation/blob/master/src/additional/bic.js
 	isValidBic: function(value) {
 		return /^([A-Z]{6}[A-Z2-9][A-NP-Z1-9])(X{3}|[A-WY-Z0-9][A-Z0-9]{2})?$/.test( value.toUpperCase() );
 	},
+	// Always calls back, so the caller can fall back to manual entry. When
+	// the bank could not be looked up, data.lookupError says why and the
+	// bank fields are empty.
 	getBankDetailsByIBAN: function(iban,callback) {
+		// Bank exports can carry spaces or lower case; the masking below
+		// works by position, so normalise first.
+		iban = String(iban || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+		const noBankData = (lookupError) => ({
+			valid: false,
+			messages: lookupError || "",
+			iban: iban,
+			bankData: {bankCode: '', name: '', zip: '', city: '', bic: ''},
+			checkResults: {bankCode: true},
+			lookupError: lookupError,
+		});
 		const regex = /(?<=.{12})./gi;
 		// https://openiban.com/#additional-info
 		const supported_countries = [
@@ -65,27 +91,19 @@ kefiya.iban_tools = {
 				type: 'GET',
 				success: function(data){
 					
-					if(data.checkResults.bankCode){
+					if(data && data.checkResults && data.checkResults.bankCode){
 						callback(data);
 					}else{
-						frappe.throw(__("Could not fetch bank details"));
+						callback(noBankData(__("OpenIBAN does not know the bank code of this IBAN.")));
 					}
 				},
 				error: function(/* data */) {
-					frappe.throw(__("Could not fetch bank details"));
+					callback(noBankData(__("OpenIBAN could not be reached.")));
 				}
 			});
 		}else{
-			data = {
-				valid: false,
-				messages: 'Invalid IBAN',
-				iban: iban,
-				bankData: {bankCode: '', name: '', zip: '', city: '', bic: ''},
-				checkResults: {bankCode: true}
-			}
-			
-			callback(data)
-			// frappe.throw(__("Unsupported IBAN country code: {0}",["<b>"+ibanCountryCode+"</b>"]));
+			// OpenIBAN has no bank data for this country: enter it by hand.
+			callback(noBankData());
 		}
 	},
 	getPartyName: function(party_type, party) {
@@ -120,166 +138,193 @@ kefiya.iban_tools = {
 			});
 		});
 	},	
-	createPartyBankAccount: function(frm, bankInfo, resultCallback) {
+	// onError (optional) is called when the server refuses the account, so
+	// the wizard can stop its run with a message instead of silently.
+	createPartyBankAccount: function(frm, bankInfo, resultCallback, onError) {
 		frappe.call({
 			method: "kefiya.utils.client.new_bank_account",
 			args: {
 				payment_doc: frm,
 				bankData: bankInfo.bankData,
 			},
-			callback: resultCallback,
-			/*
 			callback: function(r) {
-				console.log(r);
-			},*/
+				if (r.message && r.message.status == true) {
+					const name = r.message.bankAccount.name;
+					const link = `<a href="/app/bank-account/${encodeURIComponent(name)}">${frappe.utils.escape_html(name)}</a>`;
+					frappe.show_alert({
+						message: r.message.created
+							? __("Successfully created Bank Account: {0}", [link])
+							: r.message.attached
+							? __("Party attached to existing Bank Account: {0}", [link])
+							: __("Bank account already exists: {0}", [link]),
+						indicator: r.message.created ? "green" : "orange",
+					}, 7);
+				}
+				resultCallback(r);
+			},
+			error: function(r) {
+				if (onError) {
+					onError(r);
+				}
+			},
 		});
 	},
-	setPartyBankAccount: function(frm, callback) {
+	// opts (all optional), used by the wizard to step through accounts:
+	//   title   - dialog title
+	//   on_skip - adds a "Skip" button that closes the dialog and calls it
+	//   on_error - called when the server refuses to create the account
+	setPartyBankAccount: function(frm, callback, opts) {
+		opts = opts || {};
 		kefiya.iban_tools.getBankDetailsByIBAN(frm.doc.bank_party_iban
 			, async function(data) {
 			
-			if (data.checkResults.bankCode) {
-				
-				let defalutValue = frm.doc.party_type ? frm.doc.party_type:frm.doc.deposit > 0 ? 'Customer': 'Supplier'
+			let defalutValue = frm.doc.party_type ? frm.doc.party_type:frm.doc.deposit > 0 ? 'Customer': 'Supplier'
 
-				let party_name = ""
-				if (defalutValue && frm.doc.party){
-					party_name = await kefiya.iban_tools.getPartyName(defalutValue, frm.doc.party)
-				}
-				
-				let dialog = new frappe.ui.Dialog({
-					title: __('Create Bank Account'),
-					fields: [{
-						label: 'Bank Account',
-						fieldtype: 'Section Break',
-					}, {
-						label: 'IBAN',
-						fieldname: 'iban',
-						fieldtype: 'Data',
-						read_only: 1,
-						reqd: 1,
-						default: frm.doc.bank_party_iban,
-					}, {
-						label: 'Date',
-						fieldname: 'date',
-						fieldtype: 'Date',
-						default: frm.doc.date,
-					}, {
-						label: 'Depost',
-						fieldname: 'deposit',
-						fieldtype: 'Currency',
-						read_only: 1,
-						default: frm.doc.deposit,
-					},  {
-						label: 'Withdrawal',
-						fieldname: 'withdrawal',
-						fieldtype: 'Currency',
-						read_only: 1,
-						default: frm.doc.withdrawal,
-					},  {
-						fieldname: 'col_break1',
-						fieldtype: 'Column Break',
-					}, {
-						label: 'Sender',
-						fieldname: 'sender',
-						fieldtype: 'Data',
-						// read_only: 1,
-						reqd: 1,
-						default: frm.doc.bank_party_name,
-					}, {
-						label: 'Party Type',
-						fieldname: 'party_type',
-						fieldtype: 'Link',
-						options: "Party Type",
-						reqd: 1,
-						default: defalutValue,
-						onchange: function(){
-							dialog.fields_dict['party'].df.options = dialog.get_value('party_type');
-							dialog.fields_dict['party'].refresh();
-						}
-					}, {
-						label: 'Party',
-						fieldname: 'party',
-						fieldtype: 'Link',
-						reqd: 1,
-						default: frm.doc.party,
-						options: defalutValue,
-						onchange: async function(){
-							party_name = await kefiya.iban_tools.getPartyName(dialog.get_value('party_type'), dialog.get_value('party'))
-							dialog.set_value('party_name', party_name);
-							dialog.fields_dict['party'].refresh();
-						}
-					}, {
-						label: 'Party Name',
-						fieldname: 'party_name',
-						fieldtype: 'Data',
-						default: party_name
-						
-					},  {
-						label: 'Description',
-						fieldname: 'description',
-						fieldtype: 'Small Text',
-						default: frm.doc.description,
-						read_only: 1,
-					}, {
-						label: 'GL Account',
-						fieldname: 'gl_account',
-						fieldtype: 'Data',
-						read_only: 1,
-						hidden: 1,
-						default: (
-							frm.doc.payment_type == "Pay"
-						) ? frm.doc.paid_from : frm.doc.paid_to
-					}, {
-						label: 'Bank Details',
-						fieldtype: 'Section Break',
-						description:(data.bankData.name)? 'The below data is fetched by using <a href="https://openiban.com/" target="_blank">OpenIban webservice</a>, please make sure that you validate the result manually or by using the validation service.': ''
-					}, {
-						label: 'Bank Name',
-						fieldname: 'bank_name',
-						fieldtype: 'Data',
-						// read_only: 1,
-						reqd: 1,
-						default: data.bankData.name,
-					}, {
-						label: 'BIC',
-						fieldname: 'bic',
-						fieldtype: 'Data',
-						// read_only: 1,
-						reqd: 1,
-						default: data.bankData.bic,
-					}, {
-						fieldname: 'col_break2',
-						fieldtype: 'Column Break',
-					}, {
-						label: 'Bank Code',
-						fieldname: 'bank_code',
-						fieldtype: 'Data',
-						// read_only: 1,
-						reqd: 1,
-						default: data.bankData.bankCode,
-					}, ],
-					primary_action_label: __('Submit'),
-					primary_action: function(/* values */) {
-						
-						frm.doc.party =  dialog.get_value("party")
-						frm.doc.party_type =  dialog.get_value("party_type")
-						frm.doc.bank_party_name = dialog.get_value("sender")
-
-
-						data.bankData.name =  dialog.get_value("bank_name")
-						data.bankData.bankCode = dialog.get_value("bank_code")
-						data.bankData.bic = dialog.get_value('bic')
-						
-						kefiya.iban_tools.createPartyBankAccount(frm.doc, data, callback);
-						dialog.hide();
-					},
-				});
-				dialog.show();
-					
-			} else {
-				frappe.throw(__("Could not fetch bank details"));
+			let party_name = ""
+			if (defalutValue && frm.doc.party){
+				party_name = await kefiya.iban_tools.getPartyName(defalutValue, frm.doc.party)
 			}
+			
+			let dialog = new frappe.ui.Dialog({
+				title: opts.title || __('Create Bank Account'),
+				fields: [{
+					label: 'Bank Account',
+					fieldtype: 'Section Break',
+				}, {
+					label: 'IBAN',
+					fieldname: 'iban',
+					fieldtype: 'Data',
+					read_only: 1,
+					reqd: 1,
+					default: frm.doc.bank_party_iban,
+				}, {
+					label: 'Date',
+					fieldname: 'date',
+					fieldtype: 'Date',
+					default: frm.doc.date,
+				}, {
+					label: 'Depost',
+					fieldname: 'deposit',
+					fieldtype: 'Currency',
+					read_only: 1,
+					default: frm.doc.deposit,
+				},  {
+					label: 'Withdrawal',
+					fieldname: 'withdrawal',
+					fieldtype: 'Currency',
+					read_only: 1,
+					default: frm.doc.withdrawal,
+				},  {
+					fieldname: 'col_break1',
+					fieldtype: 'Column Break',
+				}, {
+					label: 'Sender',
+					fieldname: 'sender',
+					fieldtype: 'Data',
+					// read_only: 1,
+					reqd: 1,
+					default: frm.doc.bank_party_name,
+				}, {
+					label: 'Party Type',
+					fieldname: 'party_type',
+					fieldtype: 'Link',
+					options: "Party Type",
+					reqd: 1,
+					default: defalutValue,
+					onchange: function(){
+						dialog.fields_dict['party'].df.options = dialog.get_value('party_type');
+						dialog.fields_dict['party'].refresh();
+					}
+				}, {
+					label: 'Party',
+					fieldname: 'party',
+					fieldtype: 'Link',
+					reqd: 1,
+					default: frm.doc.party,
+					options: defalutValue,
+					onchange: async function(){
+						party_name = await kefiya.iban_tools.getPartyName(dialog.get_value('party_type'), dialog.get_value('party'))
+						dialog.set_value('party_name', party_name);
+						dialog.fields_dict['party'].refresh();
+					}
+				}, {
+					label: 'Party Name',
+					fieldname: 'party_name',
+					fieldtype: 'Data',
+					default: party_name
+					
+				},  {
+					label: 'Description',
+					fieldname: 'description',
+					fieldtype: 'Small Text',
+					default: frm.doc.description,
+					read_only: 1,
+				}, {
+					label: 'GL Account',
+					fieldname: 'gl_account',
+					fieldtype: 'Data',
+					read_only: 1,
+					hidden: 1,
+					default: (
+						frm.doc.payment_type == "Pay"
+					) ? frm.doc.paid_from : frm.doc.paid_to
+				}, {
+					label: 'Bank Details',
+					fieldtype: 'Section Break',
+					description: data.lookupError
+						? '<span class="text-warning">' + __("Could not fetch bank details.") + ' '
+							+ frappe.utils.escape_html(data.lookupError) + ' '
+							+ __("Please enter them manually.") + '</span>'
+						: (data.bankData.name)? 'The below data is fetched by using <a href="https://openiban.com/" target="_blank">OpenIban webservice</a>, please make sure that you validate the result manually or by using the validation service.': ''
+				}, {
+					label: 'Bank Name',
+					fieldname: 'bank_name',
+					fieldtype: 'Data',
+					// read_only: 1,
+					reqd: 1,
+					default: data.bankData.name,
+				}, {
+					label: 'BIC',
+					fieldname: 'bic',
+					fieldtype: 'Data',
+					// read_only: 1,
+					reqd: 1,
+					default: data.bankData.bic,
+				}, {
+					fieldname: 'col_break2',
+					fieldtype: 'Column Break',
+				}, {
+					label: 'Bank Code',
+					fieldname: 'bank_code',
+					fieldtype: 'Data',
+					// read_only: 1,
+					reqd: 1,
+					default: data.bankData.bankCode,
+				}, ],
+				primary_action_label: __('Submit'),
+				primary_action: function(/* values */) {
+					
+					frm.doc.party =  dialog.get_value("party")
+					frm.doc.party_type =  dialog.get_value("party_type")
+					frm.doc.bank_party_name = dialog.get_value("sender")
+
+
+					data.bankData.name =  dialog.get_value("bank_name")
+					data.bankData.bankCode = dialog.get_value("bank_code")
+					data.bankData.bic = dialog.get_value('bic')
+					
+					kefiya.iban_tools.createPartyBankAccount(frm.doc, data, callback, opts.on_error);
+					dialog.hide();
+				},
+			});
+			if (opts.on_skip) {
+				dialog.set_secondary_action_label(__('Skip'));
+				dialog.set_secondary_action(function() {
+					dialog.hide();
+					opts.on_skip();
+				});
+			}
+			dialog.show();
 		});
 	}
 };

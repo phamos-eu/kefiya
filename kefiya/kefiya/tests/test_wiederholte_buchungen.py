@@ -164,10 +164,14 @@ class TestDerImportZaehltWirklich(unittest.TestCase):
     def test_beide_importer_eroeffnen_den_zaehlstand(self):
         """Ohne Eröffnung trägt ein Lauf den Zählstand des vorigen."""
         quelle = _quelle()
-        for signatur in ("def kefiya_import(self, fints_transaction):",
-                         "def old_kefiya_import(self, fints_transaction):"):
+        # keep_batch: der eine Importer reicht die Buchungen der anderen
+        # Form an den anderen weiter, im selben Lauf -- nur dann ohne
+        # neue Eroeffnung.
+        for signatur in (
+                "def kefiya_import(self, fints_transaction, keep_batch=False):",
+                "def old_kefiya_import(self, fints_transaction, keep_batch=False):"):
             kopf = quelle.split(signatur)[1][:400]
-            self.assertIn("self._start_batch()", kopf, signatur)
+            self.assertIn("if not keep_batch:\n            self._start_batch()", kopf, signatur)
 
     def test_das_objekt_ist_nie_ohne_zaehlstand(self):
         """_identify liefe sonst auf einen AttributeError.

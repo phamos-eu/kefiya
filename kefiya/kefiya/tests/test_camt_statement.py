@@ -450,7 +450,7 @@ class TestTheFileReachesTheOnePipeline(unittest.TestCase):
     """Read as text: statement_import needs a bench to load."""
 
     def setUp(self):
-        self.text = _source("utils", "statement_import.py")
+        self.text = _source("utils", "statement_import", "__init__.py")
 
     def test_camt_is_recognised_before_the_bytes_are_decoded(self):
         reader = self.text[self.text.index("def read_entries"):]

@@ -112,7 +112,7 @@ class TestDasEinlesenBenutztEs(unittest.TestCase):
     """Quelltext-Pruefung, und sie weiss das (CLAUDE.md)."""
 
     def setUp(self):
-        with open(os.path.join(WURZEL, "utils", "statement_import.py"),
+        with open(os.path.join(WURZEL, "utils", "statement_import", "__init__.py"),
                   encoding="utf-8") as handle:
             self.quelle = handle.read()
 

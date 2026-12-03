@@ -740,3 +740,13 @@ Fetch already running,Abruf läuft bereits
 "Order {0} is no longer a draft ({1}): only this forecast line was changed, not the order.","Auftrag {0} ist kein Entwurf mehr ({1}): Nur diese Vorschauzeile wurde geändert, nicht der Auftrag."
 "Order {0} holds {1} payments: the amount cannot be put on one of them. Change it in the order.","Auftrag {0} enthält {1} Zahlungen: Der Betrag lässt sich keiner davon zuordnen. Bitte im Auftrag selbst ändern."
 Draft order {0} changed as well.,Entwurf {0} wurde mitgeändert.
+"Recognised format: {0}. {1} new, {2} already present.","Erkanntes Format: {0}. {1} neu, {2} bereits vorhanden."
+Import now? The bookings are created as drafts.,Jetzt einlesen? Die Buchungen werden als Entwurf angelegt.
+"{0} bookings created, {1} already present.","{0} Buchungen angelegt, {1} bereits vorhanden."
+"Statement file (CSV, MT940, camt.053)","Auszugsdatei (CSV, MT940, camt.053)"
+A booking with this date and amount is on the account already,Eine Buchung mit diesem Datum und Betrag ist auf dem Konto schon vorhanden
+{0} documents were created as drafts. Submitting them is left to their list.,{0} Belege wurden als Entwurf angelegt. Gebucht werden sie in ihrer Liste.
+Choose a column mapping for this file.,Bitte für diese Datei eine Spaltenzuordnung wählen.
+{0} does not match this import.,{0} passt nicht zu diesem Import.
+This import is running already.,Dieser Import läuft bereits.
+Created as,Angelegt als

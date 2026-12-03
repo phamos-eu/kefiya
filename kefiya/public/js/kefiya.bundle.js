@@ -64,3 +64,7 @@ import "./controllers/payment_outbox";
 // Correcting the forecast by hand. The form, the list and any page that shows
 // the forecast use the same three dialogs.
 import "./controllers/forecast_actions";
+// Shared by the Kefiya Login, Kefiya Schedule and Kefiya Import forms and the
+// Bank Account Wizard page; the forms no longer include them themselves.
+import "./controllers/fints_interactive";
+import "./controllers/iban_tools";
