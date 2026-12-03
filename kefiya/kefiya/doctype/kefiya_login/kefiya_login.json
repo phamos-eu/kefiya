@@ -33,6 +33,7 @@
   "bank_account",
   "hidden_section",
   "iban_list",
+  "sepa_accounts",
   "stored_client_state",
   "stored_dialog_state",
   "stored_tan_state"
@@ -141,6 +142,14 @@
    "fieldtype": "Text"
   },
   {
+   "description": "The bank's accounts for this login (IBAN, BIC, account number, sub-account, bank code), saved when the accounts are loaded, so an import doesn't have to load them again.",
+   "fieldname": "sepa_accounts",
+   "fieldtype": "Long Text",
+   "label": "SEPA Accounts",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "description": "From python-fints 4.x version, the default product_id is removed, so that each user needs to acquire its own:\nhttps://python-fints.readthedocs.io/en/latest/upgrading_3_4.html\n",
    "fieldname": "product_id",
    "fieldtype": "Password",
@@ -220,7 +229,7 @@
  "icon": "fa fa-university",
  "image_field": "bank_logo",
  "links": [],
- "modified": "2026-10-31 15:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Login",
