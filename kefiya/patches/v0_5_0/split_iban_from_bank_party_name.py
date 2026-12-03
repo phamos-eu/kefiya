@@ -49,7 +49,7 @@ def execute():
     """
     rows = frappe.db.sql(
         """
-        select name, bank_party_name, party
+        select name, bank_party_name, party, deposit, withdrawal
         from `tabBank Transaction`
         where ifnull(bank_party_iban, '') = ''
             and ifnull(bank_party_name, '') != ''
@@ -65,7 +65,10 @@ def execute():
 
         values = {"bank_party_iban": iban, "bank_party_name": name}
         if not row.party:
-            party, party_type, account_number = ImportBankTransaction.get_bank_account_data(iban)
+            direction_party_type = "Customer" if row.deposit else "Supplier"
+            party, party_type, account_number = ImportBankTransaction.get_bank_account_data(
+                iban, name, direction_party_type
+            )
             if party:
                 values.update(
                     party=party,

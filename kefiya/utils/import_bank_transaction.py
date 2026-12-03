@@ -5,6 +5,8 @@ import hashlib
 import frappe
 from frappe import _
 
+from kefiya.utils.bank_account_controller import get_parties_table_fieldname
+
 def make_transaction_id(date, amount, applicant_name, posting_text, purpose):
     """Return the id stored as reference_number to skip already imported MT940 transactions."""
     uniquestr = "{0},{1},{2},{3},{4}".format(
@@ -39,12 +41,45 @@ class ImportBankTransaction:
 
         for idx, t in enumerate(flat_transactions):
             try:
-                # Status conversion
-                raw_status = t.get("CreditDebitIndicator")  # DBIT / CRDT
-                status = 'd' if raw_status == 'DBIT' else 'c'
+                if isinstance(t.get('amount'), dict):
+                    # Some banks mix MT940-shaped records into an otherwise
+                    # CAMT-shaped response.
+                    amount = abs(float(t['amount']['amount']))
+                    status = t['status'].lower()
+                    date = t['date']
+                    applicant_name = t.get('applicant_name')
+                    posting_text = t.get('posting_text')
+                    purpose = t.get('purpose')
+                    applicant_iban = t.get('applicant_iban')
+                    applicant_bin = t.get('applicant_bin')
+                else:
+                    # Status conversion
+                    raw_status = t.get("CreditDebitIndicator")  # DBIT / CRDT
+                    status = 'd' if raw_status == 'DBIT' else 'c'
 
-                # Amount extraction
-                amount = abs(float(t["amount"][0]))
+                    # Amount extraction
+                    amount = abs(float(t["amount"][0]))
+
+                    # Dates
+                    date = t.get("date") or t.get("ValueDate.Date")
+
+                    # Purpose (Unstructured)
+                    purpose = (
+                        t.get("purpose")
+                        or t.get("EntryDetails.TransactionDetails.RemittanceInformation.Unstructured")
+                    )
+
+                    posting_text = t.get("AdditionalEntryInformation")
+
+                    # Debtor / Creditor logic
+                    if status == 'd':   # outgoing: Creditor is receiver
+                        applicant_name = t.get("EntryDetails.TransactionDetails.RelatedParties.Creditor.Party.Name")
+                        applicant_iban = t.get("EntryDetails.TransactionDetails.RelatedParties.CreditorAccount.Identification.IBAN")
+                    else:               # incoming: Debtor is sender
+                        applicant_name = t.get("EntryDetails.TransactionDetails.RelatedParties.Debtor.Party.Name")
+                        applicant_iban = t.get("EntryDetails.TransactionDetails.RelatedParties.DebtorAccount.Identification.IBAN")
+
+                    applicant_bin = None  # CAMT does not include BIN
 
                 if amount == 0:
                     continue
@@ -57,27 +92,6 @@ class ImportBankTransaction:
                 progress = (idx + 1) / total_transactions * 100
                 msg = _('Query transaction {0} of {1}').format(idx + 1, total_transactions)
                 self.interactive.show_progress_realtime(msg, progress, reload=False)
-
-                # Dates
-                date = t.get("date") or t.get("ValueDate.Date")
-
-                # Purpose (Unstructured)
-                purpose = (
-                    t.get("purpose")
-                    or t.get("EntryDetails.TransactionDetails.RemittanceInformation.Unstructured")
-                )
-
-                posting_text = t.get("AdditionalEntryInformation")
-
-                # Debtor / Creditor logic
-                if status == 'd':   # outgoing: Creditor is receiver
-                    applicant_name = t.get("EntryDetails.TransactionDetails.RelatedParties.Creditor.Party.Name")
-                    applicant_iban = t.get("EntryDetails.TransactionDetails.RelatedParties.CreditorAccount.Identification.IBAN")
-                else:               # incoming: Debtor is sender
-                    applicant_name = t.get("EntryDetails.TransactionDetails.RelatedParties.Debtor.Party.Name")
-                    applicant_iban = t.get("EntryDetails.TransactionDetails.RelatedParties.DebtorAccount.Identification.IBAN")
-
-                applicant_bin = None  # CAMT does not include BIN
 
                 # Unique hash
                 uniquestr = "{0},{1},{2},{3},{4}".format(
@@ -102,7 +116,9 @@ class ImportBankTransaction:
                     deposit = 0
                     withdrawal = amount
 
-                party, party_type, bank_party_account_number = self.get_bank_account_data(applicant_iban)
+                party, party_type, bank_party_account_number = self.get_bank_account_data(
+                    applicant_iban, applicant_name, party_type
+                )
 
                 # Create Bank Transaction
                 bank_transaction = frappe.get_doc({
@@ -134,13 +150,52 @@ class ImportBankTransaction:
     def old_kefiya_import(self, fints_transaction):
         # F841 total_items = len(fints_transaction)
         self.interactive.progress = 0
-        total_transactions = len(fints_transaction)
 
-        for idx, t in enumerate(fints_transaction):
+        # Some banks wrap individual transactions in their own extra list
+        # (inconsistently, alongside plain dicts) -> flatten one level so
+        # every item is a dict, as kefiya_import() already does for CAMT.
+        flat_transactions = []
+        for lvl1 in fints_transaction:
+            if isinstance(lvl1, list):
+                flat_transactions.extend(lvl1)
+            else:
+                flat_transactions.append(lvl1)
+
+        total_transactions = len(flat_transactions)
+
+        for idx, t in enumerate(flat_transactions):
             try:
-                # Convert to positive value if required
-                amount = abs(float(t['amount']['amount']))
-                status = t['status'].lower()
+                if isinstance(t.get('amount'), dict):
+                    # MT940-style transaction
+                    amount = abs(float(t['amount']['amount']))
+                    status = t['status'].lower()
+                    date = t['date']
+                    # Counterparty fields are optional in MT940 (see #158). A
+                    # missing applicant_iban on every transaction means mt-940 5.x
+                    # parsed it into applicant_name; pyproject pins 4.x (#48)
+                    applicant_name = t.get('applicant_name')
+                    posting_text = t.get('posting_text')
+                    purpose = t.get('purpose')
+                    applicant_iban = t.get('applicant_iban')
+                    applicant_bin = t.get('applicant_bin')
+                else:
+                    # Some banks mix CAMT-shaped records (e.g. SEPA direct-debit
+                    # returns/refunds) into an otherwise MT940-shaped response.
+                    amount = abs(float(t['amount'][0]))
+                    status = 'd' if t.get('CreditDebitIndicator') == 'DBIT' else 'c'
+                    date = t.get('date') or t.get('ValueDate.Date')
+                    posting_text = t.get('AdditionalEntryInformation')
+                    purpose = (
+                        t.get('purpose')
+                        or t.get('EntryDetails.TransactionDetails.RemittanceInformation.Unstructured')
+                    )
+                    if status == 'd':   # outgoing: Creditor is receiver
+                        applicant_name = t.get('EntryDetails.TransactionDetails.RelatedParties.Creditor.Party.Name')
+                        applicant_iban = t.get('EntryDetails.TransactionDetails.RelatedParties.CreditorAccount.Identification.IBAN')
+                    else:               # incoming: Debtor is sender
+                        applicant_name = t.get('EntryDetails.TransactionDetails.RelatedParties.Debtor.Party.Name')
+                        applicant_iban = t.get('EntryDetails.TransactionDetails.RelatedParties.DebtorAccount.Identification.IBAN')
+                    applicant_bin = None  # CAMT does not include a BIN
 
                 if amount == 0:
                     continue
@@ -161,17 +216,6 @@ class ImportBankTransaction:
                 self.interactive.show_progress_realtime(
                     message, progress, reload=False
                 )
-
-                # date is in YYYY.MM.DD (json)
-                date = t['date']
-                # Counterparty fields are optional in MT940 (see #158). A
-                # missing applicant_iban on every transaction means mt-940 5.x
-                # parsed it into applicant_name; pyproject pins 4.x (#48)
-                applicant_name = t.get('applicant_name')
-                posting_text = t.get('posting_text')
-                purpose = t.get('purpose')
-                applicant_iban = t.get('applicant_iban')
-                applicant_bin = t.get('applicant_bin')
 
                 remarkType = ''
                 paid_to = None
@@ -214,7 +258,9 @@ class ImportBankTransaction:
                     withdrawal = amount
 
       
-                party, party_type, bank_party_account_number = self.get_bank_account_data(applicant_iban)         
+                party, party_type, bank_party_account_number = self.get_bank_account_data(
+                    applicant_iban, applicant_name, party_type
+                )
 
                 bank_transaction = frappe.get_doc({
                     'doctype': 'Bank Transaction',
@@ -242,17 +288,76 @@ class ImportBankTransaction:
                 frappe.msgprint("There were some transactions with error. Please, have a look on Error Log.")
 
     @staticmethod
-    def get_bank_account_data(IBAN):
+    def get_bank_account_data(IBAN, applicant_name=None, direction_party_type=None):
+        """Resolve the party for an IBAN, for a newly imported transaction.
+
+        :param applicant_name: the new transaction's counterparty name
+            (bank_party_name). Used to pick between several parties sharing
+            this IBAN by matching against transactions already assigned to
+            one of them.
+        :param direction_party_type: 'Customer' for an incoming payment,
+            'Supplier' for an outgoing one. Customer and Supplier can share
+            the exact same counterparty name (e.g. a refund going back the
+            other way), so this is used to rule out the wrong one first.
+        """
         party, party_type, bank_party_account_number = '', '', ''
         if not IBAN:
             return [party, party_type, bank_party_account_number]
 
-        bank_account_exists = frappe.db.exists('Bank Account', {'iban': IBAN})
-        
-        if bank_account_exists:
-            bank_account_doc = frappe.get_doc('Bank Account', {'iban': IBAN})
-            party = bank_account_doc.party
-            party_type = bank_account_doc.party_type
-            bank_party_account_number = bank_account_doc.bank_account_no
+        account_names = frappe.get_all('Bank Account', filters={'iban': IBAN}, pluck='name')
+        if not account_names:
+            return [party, party_type, bank_party_account_number]
 
+        if not frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
+            bank_account_doc = frappe.get_doc('Bank Account', account_names[0])
+            return [bank_account_doc.party, bank_account_doc.party_type, bank_account_doc.bank_account_no]
+
+        # Shared-IBAN mode: several parties can live on this IBAN, either in
+        # a Bank Account's own party/party_type fields or in a site-
+        # customized multi-party child table (e.g. becharged's "Parties"
+        # grid) - collect every one of them as a candidate.
+        candidates = []
+        table_fieldname = get_parties_table_fieldname(frappe.get_meta('Bank Account'))
+        for name in account_names:
+            bank_account_doc = frappe.get_doc('Bank Account', name)
+            if bank_account_doc.party_type and bank_account_doc.party:
+                candidates.append((
+                    bank_account_doc.party_type, bank_account_doc.party, bank_account_doc.bank_account_no
+                ))
+            if table_fieldname:
+                for row in bank_account_doc.get(table_fieldname):
+                    if row.get('customer'):
+                        candidates.append(('Customer', row.customer, bank_account_doc.bank_account_no))
+                    if row.get('supplier'):
+                        candidates.append(('Supplier', row.supplier, bank_account_doc.bank_account_no))
+
+        seen = set()
+        unique_candidates = []
+        for candidate in candidates:
+            key = candidate[:2]
+            if key not in seen:
+                seen.add(key)
+                unique_candidates.append(candidate)
+
+        if len(unique_candidates) > 1 and direction_party_type:
+            unique_candidates = [c for c in unique_candidates if c[0] == direction_party_type]
+
+        if len(unique_candidates) == 1:
+            party_type, party, bank_party_account_number = unique_candidates[0]
+            return [party, party_type, bank_party_account_number]
+
+        if len(unique_candidates) > 1 and applicant_name:
+            for candidate_party_type, candidate_party, candidate_account_number in unique_candidates:
+                already_matched = frappe.db.exists('Bank Transaction', {
+                    'bank_party_iban': IBAN,
+                    'party_type': candidate_party_type,
+                    'party': candidate_party,
+                    'bank_party_name': applicant_name,
+                })
+                if already_matched:
+                    return [candidate_party, candidate_party_type, candidate_account_number]
+
+        # Ambiguous (several parties, no matching prior transaction) or no
+        # party onboarded yet - leave unassigned so the Bank Account Wizard
+        # can surface it for a human to resolve.
         return [party, party_type, bank_party_account_number]

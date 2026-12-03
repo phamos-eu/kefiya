@@ -19,7 +19,7 @@ from frappe.utils.file_manager import (
     get_file,
     get_content_hash,
 )
-from .fints_controller import FetchFailed, fetch_fints_transactions
+from .fints_controller import LOGIN_ERRORS, FetchFailed, explain_login_rejection, fetch_fints_transactions
 from .import_bank_transaction import ImportBankTransaction
 from .assign_payment_controller import AssignmentController
 
@@ -91,9 +91,10 @@ class FinTSController:
         self.name = self.kefiya_login.name
         self.interactive = FinTSInteractive(interactive)
         self.__init_fints_connection()
-        self.__init_tan_processing()
-        with self.fints_connection:
-            self.__get_fints_accounts()
+        with explain_login_rejection(self.name):
+            self.__init_tan_processing()
+            with self.fints_connection:
+                self.__get_fints_accounts()
 
     def __init_fints_connection(self):
         """Private: Initialise new fints connection.
@@ -117,7 +118,9 @@ class FinTSController:
             )
         except Exception as e:
             frappe.throw(
-                _("Could not conntect to fints server with error<br>{0}").format(e)
+                _("Could not conntect to fints server with error<br>{0}").format(
+                    escape_html(str(e))
+                )
             )
 
     def __init_tan_processing(self):
@@ -155,6 +158,9 @@ class FinTSController:
                 if self.fints_connection._standing_dialog:
                     self.fints_connection._standing_dialog.open = False
 
+                if isinstance(e, LOGIN_ERRORS):
+                    raise
+
                 # fints raises a plain Exception holding the bank response,
                 # or a FinTSConnectionError for the HTTP status
                 if (
@@ -165,7 +171,7 @@ class FinTSController:
                     throw_tan_authentication_required(self.kefiya_login, get_bank_answer(e))
                 frappe.throw(_(
                     "Could not load sepa accounts with error:<br>{0}"
-                ).format(e))
+                ).format(escape_html(str(e))))
 
     def __get_fints_account_by_key(self, key, value):
         try:
@@ -301,10 +307,11 @@ class FinTSController:
                 except Exception as e:
                     frappe.throw(_("Failed to attach file"), e)
 
-                # curr_doc.start_date = tansactions[0]["date"]
-                # curr_doc.end_date = tansactions[-1]["date"]
-                first_txn = tansactions[0][0]
-                last_txn = tansactions[0][-1]
+                # Some banks (CAMT) nest one list of transactions per statement
+                # instead of returning one flat list (MT940), so tansactions[0]
+                # can itself be a list -> guard against both shapes here.
+                first_txn = tansactions[0][0] if isinstance(tansactions[0], list) else tansactions[0]
+                last_txn = tansactions[-1][-1] if isinstance(tansactions[-1], list) else tansactions[-1]
 
                 curr_doc.start_date = first_txn.get("date") or first_txn.get("ValueDate.Date")
                 curr_doc.end_date   = last_txn.get("date") or last_txn.get("ValueDate.Date")

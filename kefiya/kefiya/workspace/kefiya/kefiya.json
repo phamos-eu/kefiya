@@ -2,6 +2,7 @@
  "cards_label": "Reports & Masters",
  "category": "Modules",
  "charts": [],
+ "content": "[{\"id\": \"kefiyacard1\", \"type\": \"card\", \"data\": {\"card_name\": \"Integrations\", \"col\": 4}}, {\"id\": \"kefiyacard2\", \"type\": \"card\", \"data\": {\"card_name\": \"Tools\", \"col\": 4}}]",
  "creation": "2021-10-09 13:42:33.536589",
  "developer_mode_only": 0,
  "disable_user_customization": 0,
@@ -61,6 +62,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Kefiya Overview",
+   "link_count": 0,
+   "link_to": "kefiya-hub",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Bank Account Wizard",
    "link_to": "bank_account_wizard",
    "link_type": "Page",
@@ -77,12 +88,13 @@
    "type": "Link"
   }
  ],
- "modified": "2021-10-09 14:26:25.697594",
+ "modified": "2026-11-14 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya",
  "owner": "Administrator",
  "pin_to_bottom": 0,
  "pin_to_top": 0,
- "shortcuts": []
+ "shortcuts": [],
+ "title": "Kefiya"
 }

@@ -2,8 +2,6 @@
 // For license information, please see license.txt
 frappe.provide("kefiya.tools");
 
-{% include "kefiya/public/js/controllers/iban_tools.js" %}
-
 frappe.pages['bank_account_wizard'].on_page_load = function(wrapper) {
 	kefiya.tools.bankWizardObj = new kefiya.tools.bankWizard(
 		wrapper);
@@ -186,12 +184,16 @@ kefiya.tools.bankWizardRow = class BankWizardRow {
 	}
 
 	make() {
-		// Format a copy: the dialog needs the raw amounts to pick the party type.
+		// Render formatted copies for display only - this.data is the same
+		// object later handed to the "Create" dialog (iban_tools.js), which
+		// needs the raw numeric deposit/withdrawal to tell an incoming
+		// payment from an outgoing one.
+		const display = Object.assign({}, this.data, {
+			deposit: format_currency(this.data.deposit, this.data.currency),
+			withdrawal: format_currency(this.data.withdrawal, this.data.currency),
+		});
 		$(this.row).append(frappe.render_template("bank_account_wizard_row",
-			Object.assign({}, this.data, {
-				deposit: format_currency(this.data.deposit, this.data.currency),
-				withdrawal: format_currency(this.data.withdrawal, this.data.currency),
-			})));
+			display));
 	}
 
 	bind_events() {

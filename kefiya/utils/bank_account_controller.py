@@ -10,6 +10,8 @@ import frappe
 from frappe import _
 from frappe.utils.csvutils import getlink
 
+from kefiya.utils.sql import read_query
+
 
 class BankAccountController:
     def __init__(self):
@@ -100,29 +102,37 @@ class BankAccountController:
                 payment_doc.get('bank_party_name'), " - ",
                 bankName
             ])
-            if not frappe.db.exists('Bank Account', bankAccountName):
+            IBANValue = payment_doc.get('bank_party_iban')
+            allow_shared_iban = bool(
+                IBANValue
+                and frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban")
+            )
+            existing_account_for_iban = (
+                frappe.db.exists('Bank Account', {'iban': IBANValue})
+                if allow_shared_iban else None
+            )
+
+            created_new_account = False
+
+            if allow_shared_iban and existing_account_for_iban:
+                # Another party already owns a Bank Account on this IBAN:
+                # attach this party to it instead of creating a duplicate
+                # Bank Account record for the same IBAN.
+                newBankAccount = frappe.get_doc('Bank Account', existing_account_for_iban)
+                add_party_to_bank_account(
+                    newBankAccount, payment_doc.get('party_type'), payment_doc.get('party')
+                )
+            elif not frappe.db.exists('Bank Account', bankAccountName):
                 newBankAccount = frappe.get_doc(
                     bankAccount,
                     ignore_permissions=ignore_permissions
                 )
                 newBankAccount.insert(ignore_permissions)
-                
-                # get all bank transactions which have the same IBAN
-                IBANValue = payment_doc.get('bank_party_iban')
-                bank_transactions = frappe.get_all('Bank Transaction', filters={'bank_party_iban': IBANValue, 'party': ''})
-
-                
-                for bank_transaction in bank_transactions:
-                    
-                    # insert party and party_type on bank_transaction document
-                    bank_transaction_doc = frappe.get_doc("Bank Transaction", bank_transaction.name)
-                    bank_transaction_doc.party = payment_doc.get('party')
-                    bank_transaction_doc.party_type = payment_doc.get('party_type')
-                    bank_transaction_doc.save()
-
-                # The client reports the result, so the wizard can move on to
-                # the next account without a message box in between.
-                return {"bankAccount": newBankAccount, "status": True, "created": True}
+                created_new_account = True
+                if allow_shared_iban:
+                    add_party_to_bank_account(
+                        newBankAccount, payment_doc.get('party_type'), payment_doc.get('party')
+                    )
             else:
                 return {
                     "bankAccount": frappe.get_doc(
@@ -131,11 +141,49 @@ class BankAccountController:
                     "status": True,
                     "created": False
                 }
+
+            # Claim unassigned Bank Transactions on this IBAN for this party.
+            # In shared-IBAN mode several parties can share one IBAN, so only
+            # claim the transactions whose counterparty name matches the one
+            # being onboarded - otherwise every party sharing the IBAN would
+            # get stamped onto the first party created.
+            transaction_filters = {'bank_party_iban': IBANValue, 'party': ''}
+            if allow_shared_iban:
+                transaction_filters['bank_party_name'] = payment_doc.get('bank_party_name')
+
+            # Customer and Supplier can share the exact same counterparty
+            # name (e.g. a credit note refund going back the other way), so
+            # also match the transaction's direction to the party type being
+            # assigned - an incoming deposit shouldn't claim an outgoing
+            # withdrawal meant for the other party, or vice versa.
+            party_type = payment_doc.get('party_type')
+            if party_type == 'Customer':
+                transaction_filters['deposit'] = ['>', 0]
+            elif party_type == 'Supplier':
+                transaction_filters['withdrawal'] = ['>', 0]
+
+            bank_transactions = frappe.get_all('Bank Transaction', filters=transaction_filters)
+
+            for bank_transaction in bank_transactions:
+                # insert party and party_type on bank_transaction document
+                bank_transaction_doc = frappe.get_doc("Bank Transaction", bank_transaction.name)
+                bank_transaction_doc.party = payment_doc.get('party')
+                bank_transaction_doc.party_type = payment_doc.get('party_type')
+                bank_transaction_doc.save()
+
+            # The client reports the result, so the wizard can move on to
+            # the next account without a message box in between.
+            return {
+                "bankAccount": newBankAccount,
+                "status": True,
+                "created": created_new_account,
+                "attached": not created_new_account,
+            }
             
         except Exception as e:
             frappe.throw(_(
                 "Could not create bank account with error: {0}"
-            ).format(e))
+            ).format(frappe.utils.escape_html(str(e))))
 
     def get_missing_bank_accounts(self):
         """Get possibly missing bank accounts.
@@ -143,11 +191,14 @@ class BankAccountController:
         Query payment entries for missing bank accounts.
         :return: List of payment entry data
         """
-        file_path = os.path.join(self.cur_dir, './sql/bank_wizard.sql')
-        filehandle = open(file_path)
-        sqlQuery = filehandle.read()
-        filehandle.close()
-        return frappe.db.sql(sqlQuery, as_dict=True)
+        if frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
+            # An IBAN already having a Bank Account doesn't mean every party
+            # on it is known yet - keep surfacing it while transactions are
+            # still unassigned.
+            query_file = "bank_wizard_shared_iban.sql"
+        else:
+            query_file = "bank_wizard.sql"
+        return frappe.db.sql(read_query(query_file), as_dict=True)
 
 
 def has_page_permission(page_name):
@@ -176,8 +227,74 @@ def has_page_permission(page_name):
         return False
 
 
+def get_parties_table_fieldname(bank_account_meta):
+    """Return the fieldname of a Bank Account child table meant to hold
+    several Customer/Supplier parties (e.g. becharged's "Parties" grid), or
+    None if the site has no such customization.
+    """
+    for df in bank_account_meta.get_table_fields():
+        child_meta = frappe.get_meta(df.options)
+        if child_meta.has_field("customer") or child_meta.has_field("supplier"):
+            return df.fieldname
+    return None
+
+
+def add_party_to_bank_account(bank_account_doc, party_type, party):
+    """Attach a party to a Bank Account that may be shared by several parties.
+
+    Adds a row to a site-customized multi-party child table when one exists
+    (becharged's "Parties" grid); otherwise falls back to setting the
+    standard single party/party_type fields, which only works for the first
+    party on that IBAN.
+    """
+    if not party_type or not party:
+        return
+
+    meta = frappe.get_meta("Bank Account")
+    table_fieldname = get_parties_table_fieldname(meta)
+
+    if table_fieldname:
+        child_meta = frappe.get_meta(meta.get_field(table_fieldname).options)
+        party_fieldname = party_type.lower()
+        if not child_meta.has_field(party_fieldname):
+            return
+        rows = bank_account_doc.get(table_fieldname)
+
+        # The account's own party/party_type (set when it was first created,
+        # before any other party existed) isn't represented in the grid yet -
+        # backfill it so the grid shows everyone, not just newly added rows.
+        legacy_fieldname = (bank_account_doc.party_type or "").lower()
+        if (
+            bank_account_doc.party
+            and child_meta.has_field(legacy_fieldname)
+            and not any(row.get(legacy_fieldname) == bank_account_doc.party for row in rows)
+        ):
+            bank_account_doc.append(table_fieldname, {legacy_fieldname: bank_account_doc.party})
+
+        if not any(row.get(party_fieldname) == party for row in rows):
+            bank_account_doc.append(table_fieldname, {party_fieldname: party})
+
+        bank_account_doc.save(ignore_permissions=True)
+        return
+
+    if not bank_account_doc.party:
+        bank_account_doc.party_type = party_type
+        bank_account_doc.party = party
+        bank_account_doc.save(ignore_permissions=True)
+
+
 def validate_unique_iban(doc, method):
-    """Bank Account IBAN should be unique."""
+    """Bank Account IBAN should be unique, unless shared IBANs are allowed.
+
+    Some clients pool several parties behind one IBAN (e.g. a collection
+    account shared by multiple customers); Kefiya Settings lets them opt
+    out of the uniqueness check for that case.
+    """
+    if not doc.iban:
+        # Accounts without an IBAN (cash, PayPal) don't collide with each other
+        return
+    if frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
+        return
     doctype = "Bank Account"
     bankAccountName = frappe.db.get_value(
         doctype,
