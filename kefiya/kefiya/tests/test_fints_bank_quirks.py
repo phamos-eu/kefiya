@@ -69,6 +69,84 @@ class TestSignatureHeader(unittest.TestCase):
         self.assertEqual(_signature_version(client), 1)
 
 
+def _iban(bank_code, number):
+    """A German IBAN with a valid check sum, for an invented account."""
+    bban = bank_code + number.zfill(10)
+    check = 98 - int(bban + "131400") % 97
+    return "DE%02d%s" % (check, bban)
+
+
+def _statement_request(iban, bic="TESTDEFFXXX"):
+    from fints.formals import KTI1
+    from fints.models import SEPAAccount
+    from fints.segments.statement import HKKAZ7
+
+    account = SEPAAccount(iban=iban, bic=bic, accountnumber=None,
+                          subaccount=None, blz=None)
+    return HKKAZ7(account=KTI1.from_sepa_account(account), all_accounts=False)
+
+
+@unittest.skipUnless(HAVE_FINTS, "python-fints is not installed")
+class TestTheWholeAccountIsSent(unittest.TestCase):
+    """Quirk 4: HKKAZ7 with IBAN and BIC only was refused (03.12.2026)."""
+
+    def test_number_and_bank_code_are_read_from_the_iban(self):
+        seg = _statement_request(_iban(fints_bank_quirks.CONSORSBANK, "1234567"))
+        self.assertTrue(fints_bank_quirks.complete_international_account(seg))
+        self.assertEqual(seg.account.account_number, "1234567")
+        self.assertEqual(seg.account.bank_identifier.bank_code,
+                         fints_bank_quirks.CONSORSBANK)
+        self.assertEqual(str(seg.account.bank_identifier.country_identifier), "280")
+        from fints.parser import FinTS3Serializer
+        rendered = FinTS3Serializer().serialize_message([seg])
+        self.assertIn(b"1234567", rendered)
+        self.assertIn(fints_bank_quirks.CONSORSBANK.encode(), rendered)
+
+    def test_the_known_account_wins(self):
+        from fints.models import SEPAAccount
+        iban = _iban(fints_bank_quirks.CONSORSBANK, "1234567")
+        known = SEPAAccount(iban=iban, bic="TESTDEFFXXX", accountnumber="0001234567",
+                            subaccount="00", blz=fints_bank_quirks.CONSORSBANK)
+        seg = _statement_request(iban)
+        fints_bank_quirks.complete_international_account(seg, {iban: known})
+        self.assertEqual(seg.account.account_number, "0001234567")
+        self.assertEqual(seg.account.subaccount_number, "00")
+
+    def test_a_foreign_iban_is_left_alone(self):
+        seg = _statement_request("AT611904300234573201")
+        self.assertFalse(fints_bank_quirks.complete_international_account(seg))
+        self.assertIsNone(seg.account.account_number)
+
+    def test_only_consorsbank_gets_it(self):
+        class _Base:
+            def _send_with_possible_retry(self, dialog, command_seg, resume_func):
+                return command_seg
+
+        for bank, expected in ((fints_bank_quirks.CONSORSBANK, "1234567"),
+                               (OTHER_BANK, None)):
+            cls = fints_bank_quirks.with_bank_quirks(_Base)
+            client = cls()
+            client.bank_identifier = type("B", (), {"bank_code": bank})()
+            seg = _statement_request(_iban(bank, "1234567"))
+            sent = client._send_with_possible_retry(None, seg, None)
+            self.assertEqual(sent.account.account_number, expected, bank)
+
+    def test_the_fetched_account_is_remembered(self):
+        from fints.models import SEPAAccount
+
+        class _Base:
+            def _get_transactions_mt940(self, dialog, hkkaz, account, *a, **kw):
+                return "fetched"
+
+        client = fints_bank_quirks.with_bank_quirks(_Base)()
+        iban = _iban(fints_bank_quirks.CONSORSBANK, "1234567")
+        account = SEPAAccount(iban=iban, bic="TESTDEFFXXX", accountnumber="1234567",
+                              subaccount=None, blz=fints_bank_quirks.CONSORSBANK)
+        self.assertEqual(client._get_transactions_mt940(None, None, account, None, None, False),
+                         "fetched")
+        self.assertIs(client.quirk_accounts[iban], account)
+
+
 @unittest.skipUnless(HAVE_FINTS, "python-fints is not installed")
 class TestTheDialogCanBeParked(unittest.TestCase):
     """A TAN prompt parks the dialog: FinTSDialog.pause pickles its signing."""
