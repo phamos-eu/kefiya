@@ -111,6 +111,11 @@ ERLAUBTE_DOMAINS = ("example.com", "example.org", "example.net",
                     "erpnext.com", "frappe.io", "localhost")
 
 _IBAN = re.compile(r"\bDE[0-9]{20}\b")
+#: Dieselbe Nummer, wie Banken sie drucken: in Vierergruppen. So stand am
+#: 05.12.2026 noch eine echte IBAN in einem Test und einem Kommentar, nachdem
+#: ihre ungetrennte Schreibweise laengst neutralisiert war -- dieser Waechter
+#: hatte nur die ungetrennte gesucht.
+_IBAN_GETRENNT = re.compile(r"\bDE[0-9]{2}(?: [0-9]{4}){4} [0-9]{2}\b")
 _MAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 _WORT = re.compile(r"[0-9A-Za-zÀ-ɏ]+")
 
@@ -209,7 +214,9 @@ class TestKeineEchteIban(unittest.TestCase):
         for datei, inhalt in _dateien():
             if datei == os.path.relpath(HIER, WURZEL):
                 continue
-            for treffer in set(_IBAN.findall(inhalt)):
+            gefunden = set(_IBAN.findall(inhalt)) | {
+                t.replace(" ", "") for t in _IBAN_GETRENNT.findall(inhalt)}
+            for treffer in gefunden:
                 if treffer not in ERLAUBTE_IBANS:
                     funde.append((datei, treffer))
         self.assertEqual(

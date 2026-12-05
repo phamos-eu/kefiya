@@ -65,9 +65,11 @@ def own_accounts(kefiya_login=None, company=None):
     if company:
         filters["company"] = company
 
-    # get_all applies read permissions and User Permissions, so a user only
-    # ever sees the accounts they are allowed to see anyway.
-    rows = frappe.get_all(
+    # get_list applies read permissions and User Permissions, so a user only
+    # ever sees the accounts they are allowed to see anyway. (It said get_all
+    # here, with this same comment -- but get_all skips the permissions, and
+    # any logged-in user could list every company account with its IBAN.)
+    rows = frappe.get_list(
         "Bank Account", filters=filters,
         fields=["name", "account_name", "bank", "iban", "company"],
         order_by="company, account_name", limit_page_length=0)

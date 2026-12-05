@@ -15,6 +15,8 @@ import sys
 import types
 import unittest
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 
 def _fake(permlevel, levels, user="u@example.com"):
     fake = types.ModuleType("frappe")
@@ -37,6 +39,10 @@ def _fake(permlevel, levels, user="u@example.com"):
 
 
 class _Base(unittest.TestCase):
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
 
     def load(self, module, fake):
         self.saved = {k: sys.modules.get(k) for k in
@@ -109,6 +115,10 @@ class TestTheFetchLog(unittest.TestCase):
 
 
 class TestAMigrateKeepsTheSitesLevel(unittest.TestCase):
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
 
     def test_existing_levels_are_carried(self):
         saved = {k: sys.modules.get(k) for k in (

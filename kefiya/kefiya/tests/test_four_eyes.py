@@ -22,6 +22,8 @@ import unittest
 
 from kefiya.utils import four_eyes
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 
 class _Refused(Exception):
     pass
@@ -113,6 +115,10 @@ class TestWhoIsReleased(unittest.TestCase):
 
 class TestEnforceRuns(unittest.TestCase):
     """enforce() executed against a stand-in frappe."""
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
 
     def _run(self, session_user, owner, stored_modified_by, total=500,
              ceiling=0, new=False, user_roles=(), exempt_roles=()):

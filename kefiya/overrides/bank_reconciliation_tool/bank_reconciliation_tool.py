@@ -282,6 +282,11 @@ def custom_create_payment_entry_bts(
     stated, where that one rate decides the entry (see bank_exchange_rate).
     Everywhere else this is ERPNext's function, called exactly as before.
     """
+    # ERPNext 16 checks these in its own function; ERPNext 15 only when the
+    # entry is inserted, and the bank-rate path below changes it before that.
+    # Same gate as the Journal Entry next door.
+    _check_permissions(bank_transaction_name, party_type, party)
+
     from erpnext.accounts.doctype.bank_reconciliation_tool import (
         bank_reconciliation_tool as core)
     from kefiya.utils.bank_exchange_rate import FIELDS, payment_entry_values

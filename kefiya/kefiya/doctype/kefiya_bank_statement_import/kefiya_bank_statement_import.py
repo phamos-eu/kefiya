@@ -218,12 +218,15 @@ class KefiyaBankStatementImport(Document):
 		if self.status in ('Queued', 'In Progress') and is_job_enqueued(self.job_id()):
 			frappe.throw(_('This import is running already.'))
 
+		# Before the two ways part: a file read by its format is no reason to
+		# import into another company's bank account (test_bank_statement_
+		# import_security; the check used to sit on the mapped way only).
+		if frappe.db.get_value('Bank Account', self.bank_account, 'company') != self.company:
+			frappe.throw(_('Bank Account {0} does not belong to company {1}.').format(self.bank_account, self.company))
+
 		mapped = mapping or template or (import_as and import_as != importer.BANK_TRANSACTION)
 		if not mapped:
 			return self.start_profile_import()
-
-		if frappe.db.get_value('Bank Account', self.bank_account, 'company') != self.company:
-			frappe.throw(_('Bank Account {0} does not belong to company {1}.').format(self.bank_account, self.company))
 
 		rawdata = self.read_file()
 		if not mapping and template:

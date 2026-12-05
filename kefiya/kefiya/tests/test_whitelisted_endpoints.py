@@ -244,7 +244,19 @@ class TestEveryEndpointIsGated(unittest.TestCase):
     GATE_MARKERS = ("has_permission", "_require_login_read",
                     # The statement check and the rebuild from a statement:
                     # one gate each, named for what it allows.
-                    "_darf_pruefen", "_darf_ersetzen")
+                    "_darf_pruefen", "_darf_ersetzen",
+                    # doc.check_permission(...), and the override's
+                    # _check_permissions next to ERPNext's own.
+                    "check_permission",
+                    # Role gates.
+                    "only_for",
+                    # Helpers whose first act is the gate, named for it:
+                    # the deletion repairs (System Manager and delete on
+                    # Bank Transaction), the reconciliation wizard (the
+                    # booking and the invoice), the partial payments
+                    # (write on the transfer).
+                    "_may_repair", "_wizard_documents",
+                    "_partial_payment_source")
 
     #: Endpoints that legitimately carry no gate of their own, each with the
     #: reason. Anything not on this list must gate itself.
@@ -262,6 +274,19 @@ class TestEveryEndpointIsGated(unittest.TestCase):
         "utils/client.py::has_page_permission",
         # frappe.desk.reportview.execute applies permissions itself.
         "utils/client.py::get_bank_transaction_wizard_list",
+        # The Kefiya page: frappe.get_list, so permissions and User
+        # Permissions apply to every row it shows.
+        "kefiya/page/kefiya_hub/kefiya_hub.py::get_overview",
+        "kefiya/page/kefiya_hub/kefiya_hub.py::get_imports",
+        # Document.insert and Document.save check create and write.
+        "kefiya/doctype/kefiya_bank_statement_import/"
+        "kefiya_bank_statement_import.py::save_import_template",
+        # frappe.get_list over the logins.
+        "utils/account_kind.py::transfer_sources",
+        # Delegates to own_accounts, which reads through frappe.get_list.
+        "utils/own_transfer.py::own_account_query",
+        # Its _source reads the transfer only after has_permission on it.
+        "utils/limit_way_out.py::options",
     }
 
     def _whitelisted(self):

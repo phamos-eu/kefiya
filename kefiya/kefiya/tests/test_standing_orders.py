@@ -137,9 +137,11 @@ class TestTheLogTellsThemApart(unittest.TestCase):
         path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__)))),
-            "public", "js", "controllers", "bank_refresh.js")
+            "public", "js", "controllers", "fetch_log.js")
         with open(path, encoding="utf-8") as handle:
             source = handle.read()
+        # The labels live in the fetch log since bank_refresh.js handed the
+        # report over to it; report(label, key, ...) is how it names a line.
         self.assertNotIn('__("Standing orders"), "scheduled_debits"', source)
-        self.assertIn('__("Scheduled debits"), "scheduled_debits"', source)
+        self.assertIn('report(__("Scheduled debits"), "scheduled_debits"', source)
         self.assertIn('__("Standing orders"), "standing_orders"', source)

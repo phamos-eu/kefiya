@@ -219,7 +219,9 @@ class TestADuplicateIsNotOnlyAKnownReference(unittest.TestCase):
         source = inspect.getsource(persist.book_entries)
         self.assertIn('"reference_number": reference', source,
                       "The reference recognises what this app wrote.")
-        self.assertIn("budget.get(token)", source,
+        # Through the booking budget, which also allows a few days between
+        # the booking day and the value date (booking_budget).
+        self.assertIn("booking_budget.consume(budget, tag, cent)", source,
                       "The content check recognises what the bank delivered.")
 
     def test_the_single_question_covers_reference_and_content(self):
@@ -383,8 +385,11 @@ class TestTheEndpointsGuardThemselves(unittest.TestCase):
         on which path created it."""
         import inspect
         import os
+        # The repository root, counted from this test rather than from the
+        # module: statement_import became a package (statement_import/
+        # __init__.py), one level deeper than the module it was.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(inspect.getsourcefile(persist)))))
+            os.path.dirname(os.path.abspath(__file__)))))
         sites = []
         for folder, _dirs, files in os.walk(root):
             if "tests" in folder or "legacy" in folder:
@@ -580,7 +585,12 @@ class TestTwoRealBookingsOfOneDayAndAmountBothArrive(unittest.TestCase):
         months of it."""
         import inspect
         source = inspect.getsource(persist._existing_budget)
-        self.assertIn('"date": ["between", [min(days), max(days)]]', source)
+        # The file's days, widened by the booking budget's tolerance on both
+        # sides: what the file dates on the 1st the bank may book on the 28th.
+        self.assertIn('"date": ["between", [von, bis]]', source)
+        self.assertIn("min(days)", source)
+        self.assertIn("max(days)", source)
+        self.assertIn("booking_budget.TOLERANZ_TAGE", source)
 
 
 class TestTheBanksOwnFormatIsRead(unittest.TestCase):
@@ -678,7 +688,9 @@ class TestOneRoutingForBothReaders(unittest.TestCase):
     def test_both_readers_end_in_the_same_function(self):
         import inspect
         source = inspect.getsource(persist.read_entries)
-        self.assertEqual(source.count("_address_entries("), 2)
+        # camt.053, MT940 and the CSV profiles: three readers, one router.
+        self.assertEqual(source.count("_address_entries("), 3)
+        self.assertIn("camt_statement.looks_like_camt(raw)", source)
         self.assertIn("formats.looks_like_mt940(text)", source)
 
     def test_the_routing_prefers_what_the_file_says(self):

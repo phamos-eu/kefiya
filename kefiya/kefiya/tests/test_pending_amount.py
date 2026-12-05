@@ -23,6 +23,8 @@ import types
 import unittest
 from decimal import Decimal
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 
 class _InstanceAmount:
     """mt940.models.Amount as the instance has it: == reads other.amount."""
@@ -53,6 +55,7 @@ def _fake_frappe():
 class TestPendingEntriesWithAnAmountObject(unittest.TestCase):
 
     def setUp(self):
+        isolate_modules(self)
         self.saved = {k: sys.modules.get(k)
                       for k in ("frappe", "frappe.utils",
                                 "kefiya.utils.planned_payment")}

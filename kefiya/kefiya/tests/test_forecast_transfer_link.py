@@ -15,6 +15,8 @@ import sys
 import types
 import unittest
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 
 class _Doc:
     """Attribute and .get access, like a Frappe document."""
@@ -101,6 +103,7 @@ def _line(store, name, transfer, date, amount, status="Open", from_bank=0):
 class _Base(unittest.TestCase):
 
     def setUp(self):
+        isolate_modules(self)
         self.store = _Store()
         self.store.on_transfer_save = None
         self.store.on_line_save = None

@@ -14,6 +14,8 @@ import sys
 import types
 import unittest
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 
 class _Throw(Exception):
     pass
@@ -80,6 +82,10 @@ def _fake(rows):
 
 
 class _Base(unittest.TestCase):
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
 
     def load(self, rows):
         self.saved = {k: sys.modules.get(k) for k in
@@ -180,6 +186,10 @@ class TestCreate(_Base):
 
 
 class TestTheControllerNamesAManualLine(unittest.TestCase):
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
 
     def test_key_kind_and_company(self):
         saved = {k: sys.modules.get(k) for k in (

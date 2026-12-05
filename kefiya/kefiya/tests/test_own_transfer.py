@@ -43,11 +43,18 @@ class TestWhichAccountsAreOffered(unittest.TestCase):
         self.assertIn('frappe.has_permission("Kefiya Login", ptype="read"',
                       source)
 
-    def test_the_account_list_goes_through_get_all(self):
-        """get_all applies read permissions and User Permissions, so a user
-        only ever sees accounts they may see anyway."""
+    def test_the_account_list_goes_through_get_list(self):
+        """get_list applies read permissions and User Permissions, so a user
+        only ever sees accounts they may see anyway.
+
+        This test used to insist on get_all, with the same sentence as its
+        reason -- but frappe.get_all sets ignore_permissions=True. Called
+        without a login, the endpoint listed every company account with its
+        IBAN to any logged-in user.
+        """
         source = inspect.getsource(own_transfer.own_accounts)
-        self.assertIn('frappe.get_all(\n        "Bank Account"', source)
+        self.assertIn('frappe.get_list(\n        "Bank Account"', source)
+        self.assertNotIn('frappe.get_all(\n        "Bank Account"', source)
 
 
 class TestTheFormPicker(unittest.TestCase):

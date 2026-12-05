@@ -15,6 +15,8 @@ import unittest
 
 from kefiya.utils import funds_check as fc
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 NOW = datetime.datetime(2026, 11, 1, 12, 0)
 
 
@@ -112,6 +114,10 @@ def _fake(account, transfers, may_see=True, stamp=True):
 
 
 class TestTheCheckOnSend(unittest.TestCase):
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
 
     def run_check(self, docs, account, transfers=(), may_see=True,
                   stamp=True, scheduled=False):

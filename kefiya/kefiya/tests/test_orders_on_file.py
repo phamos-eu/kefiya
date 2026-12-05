@@ -12,6 +12,8 @@ import sys
 import types
 import unittest
 
+from kefiya.kefiya.tests.module_isolation import isolate_modules
+
 IBAN_A = "DE89370400440532013000"   # published example
 IBAN_B = "DE02120300000000202051"   # published example
 TODAY = "2026-11-01"
@@ -133,6 +135,10 @@ def _fake(store):
 
 
 class _Base(unittest.TestCase):
+
+    def setUp(self):
+        isolate_modules(self)
+        super().setUp()
     MODULES = ()
 
     def load(self, module, store):
