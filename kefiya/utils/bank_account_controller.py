@@ -291,26 +291,34 @@ def add_party_to_bank_account(bank_account_doc, party_type, party):
 def validate_unique_iban(doc, method):
     """Bank Account IBAN should be unique, unless shared IBANs are allowed.
 
+    An account without an IBAN is not a duplicate of every other account
+    without one. The filter used to key on the document's own IBAN with no
+    guard, so an empty one matched `iban IS NULL` -- and on a book where
+    most accounts have no IBAN at all (supplier accounts, tenant accounts,
+    the hand-kept loan records) that made every one of them unsavable,
+    naming an unrelated account as the culprit.
+
+    IBANs are compared without spaces and in upper case. Banks and people
+    write the same IBAN both ways, and two spellings of one IBAN are one
+    IBAN, not two.
+
     Some clients pool several parties behind one IBAN (e.g. a collection
     account shared by multiple customers); Kefiya Settings lets them opt
     out of the uniqueness check for that case.
     """
-    if not doc.iban:
-        # Accounts without an IBAN (cash, PayPal) don't collide with each other
+    iban = (doc.iban or "").replace(" ", "").upper()
+    if not iban:
         return
     if frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
         return
+
     doctype = "Bank Account"
-    bankAccountName = frappe.db.get_value(
-        doctype,
-        filters={
-            "iban": doc.iban,
-            "name": [
-                "!=",
-                doc.name
-            ]
-        })
-    if bankAccountName:
-        frappe.throw(_("IBAN already exists in bank account: {0}").format(
-            getlink(doctype, bankAccountName)
-        ))
+    for name, other in frappe.get_all(
+            doctype,
+            filters={"name": ["!=", doc.name], "iban": ["is", "set"]},
+            fields=["name", "iban"],
+            as_list=True):
+        if (other or "").replace(" ", "").upper() == iban:
+            frappe.throw(_("IBAN already exists in bank account: {0}").format(
+                getlink(doctype, name)
+            ))

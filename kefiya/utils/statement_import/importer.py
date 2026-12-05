@@ -49,8 +49,21 @@ def existing_ids(bank_account: str, transaction_ids: list[str]) -> dict:
 
 
 def classify(transactions: list, errors: list, bank_account: str, import_as: str) -> list[dict]:
-    """Return one entry per transaction and error, in file order, with its status and message."""
+    """Return one entry per transaction and error, in file order, with its status and message.
+
+    Into Bank Transactions, a row is also a duplicate when the account already
+    holds a booking like it that this import did not write -- above all one the
+    bank delivered by FinTS under its own reference, which the transaction id
+    cannot recognise. Same rule as the format import: the existing bookings
+    are a budget, each matching row consumes one (see statement_import).
+    """
+    from kefiya.utils import booking_budget, statement_import
+
     existing = existing_ids(bank_account, [transaction["transaction_id"] for _line, transaction in transactions])
+    budget = {}
+    if import_as == BANK_TRANSACTION and transactions:
+        budget = statement_import.existing_budget(
+            bank_account, [{"date": t["date"], "amount": t["amount"]} for _line, t in transactions])
     entries = []
     for line, transaction in transactions:
         entry = {"line": line, "transaction": transaction, "status": NEW, "message": ""}
@@ -58,6 +71,9 @@ def classify(transactions: list, errors: list, bank_account: str, import_as: str
             entry.update(status=DUPLICATE, message=_("Imported before as {0}").format(existing[transaction["transaction_id"]]))
         elif not transaction["amount"]:
             entry.update(status=SKIPPED, message=_("The amount is zero"))
+        elif budget and booking_budget.consume(
+                budget, str(transaction["date"])[:10], int(round(flt(transaction["amount"]) * 100))):
+            entry.update(status=DUPLICATE, message=_("A booking with this date and amount is on the account already"))
         entries.append(entry)
     entries += [{"line": line, "transaction": None, "status": ERROR, "message": message} for line, message in errors]
     entries.sort(key=lambda entry: entry["line"])
@@ -130,41 +146,34 @@ def counter_account_for(transaction: dict, counter_account: str, fee_account: st
     return counter_account
 
 
-def make_bank_transaction(transaction: dict, bank_account: str, company: str, submit: bool) -> str:
-    from kefiya.kefiya.doctype.kefiya_bank_statement_import.kefiya_bank_statement_import import (
-        get_bank_account_data,
-    )
+def make_bank_transaction(transaction: dict, bank_account: str, company: str, submit: bool = False) -> str:
+    """Create the Bank Transaction for one row, through the one constructor.
 
-    party, party_type = (
-        get_bank_account_data(transaction["party_iban"]) if transaction.get("party_iban") else ("", "")
-    )
-    amount = transaction["amount"]
-    doc = frappe.new_doc(BANK_TRANSACTION)
-    doc.update({
+    Always a draft, whatever `submit` says: submitting is an approval and is
+    given at the document (statement_import.create_booking). The argument stays
+    so the original's callers keep working.
+    """
+    from kefiya.utils import statement_import
+
+    entry = {
         "date": transaction["date"],
-        "deposit": amount if amount > 0 else 0,
-        "withdrawal": -amount if amount < 0 else 0,
-        "bank_account": bank_account,
-        "company": company,
-        "description": transaction["description"],
-        "bank_party_name": transaction["party_name"],
-        "bank_party_iban": transaction.get("party_iban"),
-        "party": party,
-        "party_type": party_type,
-        "reference_number": transaction.get("reference_number"),
-        "transaction_id": transaction["transaction_id"],
-    })
-    meta = frappe.get_meta(BANK_TRANSACTION)
-    for key, fieldname in (("party_account_number", "bank_party_account_number"), ("transaction_type", "transaction_type")):
-        if transaction.get(key) and meta.has_field(fieldname):
-            doc.set(fieldname, transaction[key])
-    if transaction.get("currency"):
-        # Bank Transaction refuses a currency that is not the bank account's
-        doc.currency = transaction["currency"]
-    doc.insert()
-    if submit:
-        doc.submit()
-    return doc.name
+        "amount": transaction["amount"],
+        "counterparty": transaction.get("party_name"),
+        "description": transaction.get("description"),
+        "iban": transaction.get("party_iban"),
+        "currency": transaction.get("currency"),
+    }
+    return statement_import.create_booking(
+        bank_account,
+        entry,
+        reference=transaction.get("reference_number") or None,
+        company=company,
+        extra={
+            "transaction_id": transaction["transaction_id"],
+            "bank_party_account_number": transaction.get("party_account_number"),
+            "transaction_type": transaction.get("transaction_type"),
+        },
+    )
 
 
 def make_journal_entry(transaction: dict, bank: frappe._dict, company: str, account: str, submit: bool) -> str:

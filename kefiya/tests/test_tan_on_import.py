@@ -35,8 +35,10 @@ def make_controller(**login):
     controller.name = "DKB Test"
     controller.reload_accounts = False
     controller.fints_connection = MagicMock()
+    # No dialog standing: the controller opens its own, as on a fresh login
+    controller.fints_connection._standing_dialog = None
     controller.interactive = MagicMock()
-    controller._FinTSController__persist_fints_state = MagicMock()
+    controller._persist_fints_state = MagicMock()
     return controller
 
 
@@ -115,9 +117,12 @@ class TestSavedAccounts(FrappeTestCase):
 
 
 class TestStoredTanRequest(FrappeTestCase):
-    """Only the TAN prompt resumes a stored TAN request; anything else starts over."""
+    """A stored TAN request is resumed while it is fresh and discarded once
+    stale -- not, as in the original, discarded by every request that brings
+    no TAN: in this fork the fetch and the transfer paths resume a parked
+    release too (decoupled confirmation, send_transfer_tan)."""
 
-    def construct(self, **kwargs):
+    def construct(self, stale, **kwargs):
         login = frappe._dict(
             name="DKB Test",
             stored_tan_blob=b"tan-request",
@@ -127,7 +132,7 @@ class TestStoredTanRequest(FrappeTestCase):
             save=MagicMock(),
         )
         connection = MagicMock()
-        connection.send_tan.return_value = MagicMock()  # no further TAN needed
+        connection._standing_dialog = None
 
         def init_connection(controller):
             controller.fints_connection = connection
@@ -136,24 +141,28 @@ class TestStoredTanRequest(FrappeTestCase):
                 patch.object(FinTSController, "_FinTSController__init_fints_connection", init_connection), \
                 patch.object(FinTSController, "_FinTSController__init_tan_mode", return_value=True), \
                 patch.object(FinTSController, "_FinTSController__fetch_fints_accounts", return_value=True), \
-                patch.object(FinTSController, "_FinTSController__persist_fints_state"), \
-                patch.object(fints_controller, "NeedRetryResponse"):
+                patch.object(FinTSController, "_FinTSController__parked_challenge_is_stale",
+                             return_value=stale), \
+                patch.object(FinTSController, "_FinTSController__discard_parked_challenge") as discard, \
+                patch.object(FinTSController, "_resume_and_answer_the_parked_tan") as resume:
             FinTSController("DKB Test", **kwargs)
-        return login, connection
+        return login, discard, resume
 
-    def test_new_request_discards_a_stale_tan_request(self):
-        login, connection = self.construct()
-        self.assertIsNone(login.stored_tan_blob)
-        self.assertIsNone(login.stored_dialog_blob)
-        login.save.assert_called()
-        connection.resume_dialog.assert_not_called()
+    def test_a_stale_tan_request_is_discarded(self):
+        login, discard, resume = self.construct(stale=True)
+        discard.assert_called_once()
+        resume.assert_not_called()
+
+    def test_a_fresh_tan_request_survives_a_request_without_tan(self):
+        login, discard, resume = self.construct(stale=False)
+        discard.assert_not_called()
+        resume.assert_called_once()
 
     def test_prompt_answer_resumes_the_tan_request(self):
         for tan in ("123456", None):  # entered TAN, or app confirmation
             with self.subTest(tan=tan):
-                login, connection = self.construct(tan=tan)
-                connection.resume_dialog.assert_called_once_with(b"dialog")
-                connection.send_tan.assert_called_once()
+                login, discard, resume = self.construct(stale=False, tan=tan)
+                resume.assert_called_once_with(tan)
 
 
 class TestTanPromptFromImport(FrappeTestCase):
@@ -168,8 +177,9 @@ class TestTanPromptFromImport(FrappeTestCase):
 
     def test_the_prompt_names_the_login(self):
         interactive = fints_controller.FinTSInteractive({"docname": "KEFIYA-IMPORT-TEST", "enabled": True})
-        interactive.kefiya_login = "DKB Test"
+        # Named fints_login in this fork, which the TAN boxes resolve with
+        interactive.fints_login = "DKB Test"
         with patch("frappe.publish_realtime") as publish:
             interactive.request_tan()
-        self.assertEqual(publish.call_args.args[1]["kefiya_login"], "DKB Test")
+        self.assertEqual(publish.call_args.args[1]["fints_login"], "DKB Test")
         self.assertEqual(publish.call_args.args[1]["docname"], "KEFIYA-IMPORT-TEST")

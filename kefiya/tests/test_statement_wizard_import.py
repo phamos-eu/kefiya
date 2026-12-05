@@ -76,6 +76,12 @@ class ImportTestCase(FrappeTestCase):
     def log(self, doc):
         return json.loads(doc.import_log or "[]")
 
+    def assertImported(self, doc, status, imported):
+        """Status and count, with the import log as the message: a red run
+        then says why, rather than only that nothing came in."""
+        self.assertEqual((doc.status, doc.imported_records), (status, imported),
+                         doc.import_log)
+
 
 class TestPreview(ImportTestCase):
     def test_paypal_template_is_suggested(self):
@@ -134,10 +140,13 @@ class TestTemplates(ImportTestCase):
 class TestBankTransactionImport(ImportTestCase):
     def test_import_with_a_mapping(self):
         doc = self.start(self.make_import(ENGLISH_CSV), mapping=ENGLISH_MAPPING)
-        self.assertEqual((doc.status, doc.imported_records, doc.import_as), ("Success", 3, "Bank Transaction"))
+        self.assertImported(doc, "Success", 3)
+        self.assertEqual(doc.import_as, "Bank Transaction")
+        # Drafts, whatever submit_after_success says: in this fork submitting
+        # a booking is an approval, given at the document (create_booking).
         transactions = frappe.get_all(
             "Bank Transaction",
-            filters={"bank_account": self.bank_account, "docstatus": 1},
+            filters={"bank_account": self.bank_account, "docstatus": 0},
             fields=["deposit", "withdrawal", "bank_party_name", "reference_number"],
             order_by="date",
         )
@@ -184,7 +193,7 @@ class TestBankTransactionImport(ImportTestCase):
 
     def test_log_lists_problems_without_file_contents(self):
         doc = self.start(self.make_import(), template="builtin:PayPal")
-        self.assertEqual(doc.imported_records, 12)
+        self.assertImported(doc, "Success", 12)
         log = self.log(doc)
         self.assertEqual({row["status"] for row in log}, {"Imported"})
         self.assertNotIn("@", json.dumps(log))
@@ -203,7 +212,8 @@ class TestJournalEntryImport(ImportTestCase):
     def journal_entries(self):
         return frappe.get_all(
             "Journal Entry",
-            filters={"kefiya_bank_account": self.bank_account, "docstatus": 1},
+            # Drafts: see test_import_with_a_mapping.
+            filters={"kefiya_bank_account": self.bank_account, "docstatus": 0},
             fields=["name", "kefiya_transaction_id", "total_debit", "cheque_no", "clearance_date", "voucher_type",
                     "posting_date"],
         )
@@ -217,7 +227,7 @@ class TestJournalEntryImport(ImportTestCase):
 
     def test_one_journal_entry_per_row(self):
         doc = self.import_je(ENGLISH_CSV)
-        self.assertEqual((doc.status, doc.imported_records), ("Success", 3))
+        self.assertImported(doc, "Success", 3)
         self.assertEqual(frappe.db.count("Bank Transaction", {"bank_account": self.bank_account}), 0)
 
         entries = {je.kefiya_transaction_id: je for je in self.journal_entries()}
@@ -225,7 +235,8 @@ class TestJournalEntryImport(ImportTestCase):
         deposit = next(je for je in entries.values() if je.cheque_no == "R1")
         self.assertEqual(deposit.voucher_type, "Bank Entry")
         self.assertEqual(deposit.total_debit, 1234.56)
-        self.assertEqual(str(deposit.clearance_date), str(deposit.posting_date))
+        # A draft is not cleared yet; clearance comes with the submit.
+        self.assertIsNone(deposit.clearance_date)
         self.assertEqual(self.accounts(deposit.name),
                          {self.bank_gl_account: (1234.56, 0), COUNTER_ACCOUNT: (0, 1234.56)})
         withdrawal = next(je for je in entries.values() if je.cheque_no == "R2")
@@ -242,7 +253,7 @@ class TestJournalEntryImport(ImportTestCase):
 
     def test_fees_go_to_the_fee_account_and_rows_can_be_overridden(self):
         doc = self.import_je(fee_account=FEE_ACCOUNT, row_accounts={"3EF45678GH901234J": OTHER_ACCOUNT})
-        self.assertEqual((doc.status, doc.imported_records), ("Success", 12))
+        self.assertImported(doc, "Success", 12)
         entries = {je.kefiya_transaction_id: je.name for je in self.journal_entries()}
         self.assertIn(FEE_ACCOUNT, self.accounts(entries["2CD34567EF890123G-fee"]))
         self.assertIn(COUNTER_ACCOUNT, self.accounts(entries["2CD34567EF890123G"]))
