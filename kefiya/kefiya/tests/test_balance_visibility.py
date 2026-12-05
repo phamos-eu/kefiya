@@ -8,14 +8,13 @@ fields itself -- the account standing at transfer entry, the fetch log --
 asks before it hands a number on. Run against a stand-in for frappe.
 """
 
-import importlib
 import inspect
 import os
 import sys
 import types
 import unittest
 
-from kefiya.kefiya.tests.module_isolation import isolate_modules
+from kefiya.kefiya.tests.module_isolation import load_against
 
 
 def _fake(permlevel, levels, user="u@example.com"):
@@ -40,24 +39,9 @@ def _fake(permlevel, levels, user="u@example.com"):
 
 class _Base(unittest.TestCase):
 
-    def setUp(self):
-        isolate_modules(self)
-        super().setUp()
-
-    def load(self, module, fake):
-        self.saved = {k: sys.modules.get(k) for k in
-                      ("frappe", "kefiya.utils.balance_visibility", module)}
-        sys.modules["frappe"] = fake
-        sys.modules.pop("kefiya.utils.balance_visibility", None)
-        sys.modules.pop(module, None)
-        return importlib.import_module(module)
-
-    def tearDown(self):
-        for key, mod in getattr(self, "saved", {}).items():
-            if mod is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = mod
+    def load(self, module, fake, more=None):
+        return load_against(self, module, dict(more or {}, frappe=fake),
+                            fresh=("kefiya.utils.balance_visibility",))
 
 
 class TestTheSiteDecides(_Base):
@@ -81,9 +65,9 @@ class TestTheSiteDecides(_Base):
 class TestTheStandingAtTransferEntry(_Base):
 
     def standing(self, levels):
-        sys.modules.setdefault("frappe.utils", types.ModuleType(
-            "frappe.utils"))
-        ak = self.load("kefiya.utils.account_kind", _fake(1, levels))
+        more = {} if "frappe.utils" in sys.modules else {
+            "frappe.utils": types.ModuleType("frappe.utils")}
+        ak = self.load("kefiya.utils.account_kind", _fake(1, levels), more)
         ak._currency_of = lambda account: "EUR"
         return ak.account_standing("ACC-1")
 
@@ -116,18 +100,7 @@ class TestTheFetchLog(unittest.TestCase):
 
 class TestAMigrateKeepsTheSitesLevel(unittest.TestCase):
 
-    def setUp(self):
-        isolate_modules(self)
-        super().setUp()
-
     def test_existing_levels_are_carried(self):
-        saved = {k: sys.modules.get(k) for k in (
-            "frappe", "frappe.custom", "frappe.custom.doctype",
-            "frappe.custom.doctype.custom_field",
-            "frappe.custom.doctype.custom_field.custom_field",
-            "frappe.custom.doctype.property_setter",
-            "frappe.custom.doctype.property_setter.property_setter",
-            "kefiya.setup.install")}
         fake = types.ModuleType("frappe")
         levels = {("Bank Account", "custom_account_balance"): 1}
         fake.db = types.SimpleNamespace(
@@ -139,30 +112,23 @@ class TestAMigrateKeepsTheSitesLevel(unittest.TestCase):
         ps = types.ModuleType(
             "frappe.custom.doctype.property_setter.property_setter")
         ps.make_property_setter = lambda *a, **k: None
-        for name in ("frappe.custom", "frappe.custom.doctype",
-                     "frappe.custom.doctype.custom_field",
-                     "frappe.custom.doctype.property_setter"):
-            sys.modules[name] = types.ModuleType(name)
-        sys.modules["frappe"] = fake
-        sys.modules["frappe.custom.doctype.custom_field.custom_field"] = cf
-        sys.modules[
-            "frappe.custom.doctype.property_setter.property_setter"] = ps
-        sys.modules.pop("kefiya.setup.install", None)
-        try:
-            install = importlib.import_module("kefiya.setup.install")
-            got = install.keep_site_permlevels({
-                "Bank Account": [{"fieldname": "custom_account_balance"},
-                                 {"fieldname": "custom_credit_line"}]})
-            self.assertEqual(got["Bank Account"][0]["permlevel"], 1)
-            self.assertNotIn("permlevel", got["Bank Account"][1])
-            self.assertIn("keep_site_permlevels(get_custom_fields())",
-                          inspect.getsource(install.after_migrate))
-        finally:
-            for key, mod in saved.items():
-                if mod is None:
-                    sys.modules.pop(key, None)
-                else:
-                    sys.modules[key] = mod
+        replacements = {name: types.ModuleType(name) for name in (
+            "frappe.custom", "frappe.custom.doctype",
+            "frappe.custom.doctype.custom_field",
+            "frappe.custom.doctype.property_setter")}
+        replacements.update({
+            "frappe": fake,
+            "frappe.custom.doctype.custom_field.custom_field": cf,
+            "frappe.custom.doctype.property_setter.property_setter": ps,
+        })
+        install = load_against(self, "kefiya.setup.install", replacements)
+        got = install.keep_site_permlevels({
+            "Bank Account": [{"fieldname": "custom_account_balance"},
+                             {"fieldname": "custom_credit_line"}]})
+        self.assertEqual(got["Bank Account"][0]["permlevel"], 1)
+        self.assertNotIn("permlevel", got["Bank Account"][1])
+        self.assertIn("keep_site_permlevels(get_custom_fields())",
+                      inspect.getsource(install.after_migrate))
 
 
 if __name__ == "__main__":

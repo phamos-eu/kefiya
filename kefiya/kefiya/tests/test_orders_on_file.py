@@ -7,12 +7,10 @@ the outgoing payments.
 """
 
 import datetime
-import importlib
-import sys
 import types
 import unittest
 
-from kefiya.kefiya.tests.module_isolation import isolate_modules
+from kefiya.kefiya.tests.module_isolation import load_against
 
 IBAN_A = "DE89370400440532013000"   # published example
 IBAN_B = "DE02120300000000202051"   # published example
@@ -136,27 +134,13 @@ def _fake(store):
 
 class _Base(unittest.TestCase):
 
-    def setUp(self):
-        isolate_modules(self)
-        super().setUp()
     MODULES = ()
 
     def load(self, module, store):
-        self.saved = {k: sys.modules.get(k) for k in
-                      ("frappe", "frappe.utils", module)}
         fake, utils = _fake(store)
-        sys.modules["frappe"] = fake
-        sys.modules["frappe.utils"] = utils
-        sys.modules.pop(module, None)
         self.fake = fake
-        return importlib.import_module(module)
-
-    def tearDown(self):
-        for key, mod in getattr(self, "saved", {}).items():
-            if mod is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = mod
+        return load_against(self, module,
+                            {"frappe": fake, "frappe.utils": utils})
 
 
 def _bank_row(amount=600.0, iban=IBAN_A, day="5", task="7"):

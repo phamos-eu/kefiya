@@ -9,12 +9,10 @@ actions against a stand-in for frappe and check what they write, and that
 they ask for the write permission line by line.
 """
 
-import importlib
-import sys
 import types
 import unittest
 
-from kefiya.kefiya.tests.module_isolation import isolate_modules
+from kefiya.kefiya.tests.module_isolation import load_against
 
 
 class _Throw(Exception):
@@ -83,27 +81,11 @@ def _fake(rows):
 
 class _Base(unittest.TestCase):
 
-    def setUp(self):
-        isolate_modules(self)
-        super().setUp()
-
     def load(self, rows):
-        self.saved = {k: sys.modules.get(k) for k in
-                      ("frappe", "frappe.utils",
-                       "kefiya.utils.forecast_actions")}
         fake, utils, store = _fake(rows)
-        sys.modules["frappe"] = fake
-        sys.modules["frappe.utils"] = utils
-        sys.modules.pop("kefiya.utils.forecast_actions", None)
         self.store = store
-        return importlib.import_module("kefiya.utils.forecast_actions")
-
-    def tearDown(self):
-        for key, module in getattr(self, "saved", {}).items():
-            if module is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = module
+        return load_against(self, "kefiya.utils.forecast_actions",
+                            {"frappe": fake, "frappe.utils": utils})
 
 
 class TestCancel(_Base):
@@ -187,13 +169,7 @@ class TestCreate(_Base):
 
 class TestTheControllerNamesAManualLine(unittest.TestCase):
 
-    def setUp(self):
-        isolate_modules(self)
-        super().setUp()
-
     def test_key_kind_and_company(self):
-        saved = {k: sys.modules.get(k) for k in (
-            "frappe", "frappe.model", "frappe.model.document")}
         fake = types.ModuleType("frappe")
         fake.generate_hash = lambda length=10: "x" * length
         fake.db = types.SimpleNamespace(
@@ -201,37 +177,29 @@ class TestTheControllerNamesAManualLine(unittest.TestCase):
         model = types.ModuleType("frappe.model")
         document = types.ModuleType("frappe.model.document")
         document.Document = type("Document", (), {})
-        sys.modules.update({"frappe": fake, "frappe.model": model,
-                            "frappe.model.document": document})
-        try:
-            mod = importlib.import_module(
-                "kefiya.kefiya.doctype.kefiya_planned_payment."
-                "kefiya_planned_payment")
-            mod = importlib.reload(mod)
-            doc = mod.KefiyaPlannedPayment()
-            doc.reference_key = None
-            doc.source_kind = None
-            doc.company = None
-            doc.bank_account = "ACC-1"
-            doc.before_insert()
-            self.assertEqual(
-                (doc.reference_key, doc.is_manual, doc.source_kind,
-                 doc.company), ("MAN-xxxxxxxxxx", 1, "Manual", "C1"))
+        mod = load_against(
+            self, "kefiya.kefiya.doctype.kefiya_planned_payment."
+            "kefiya_planned_payment",
+            {"frappe": fake, "frappe.model": model,
+             "frappe.model.document": document})
+        doc = mod.KefiyaPlannedPayment()
+        doc.reference_key = None
+        doc.source_kind = None
+        doc.company = None
+        doc.bank_account = "ACC-1"
+        doc.before_insert()
+        self.assertEqual(
+            (doc.reference_key, doc.is_manual, doc.source_kind,
+             doc.company), ("MAN-xxxxxxxxxx", 1, "Manual", "C1"))
 
-            kept = mod.KefiyaPlannedPayment()
-            kept.reference_key = "SI-1"
-            kept.source_kind = "Sales Invoice"
-            kept.company = "C2"
-            kept.bank_account = "ACC-1"
-            kept.before_insert()
-            self.assertEqual((kept.reference_key, kept.company),
-                             ("SI-1", "C2"))
-        finally:
-            for key, module in saved.items():
-                if module is None:
-                    sys.modules.pop(key, None)
-                else:
-                    sys.modules[key] = module
+        kept = mod.KefiyaPlannedPayment()
+        kept.reference_key = "SI-1"
+        kept.source_kind = "Sales Invoice"
+        kept.company = "C2"
+        kept.bank_account = "ACC-1"
+        kept.before_insert()
+        self.assertEqual((kept.reference_key, kept.company),
+                         ("SI-1", "C2"))
 
 
 if __name__ == "__main__":

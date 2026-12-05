@@ -231,6 +231,35 @@ class TestSchedulerFrequencyGate(unittest.TestCase):
             frappe.get_meta("Kefiya Login").has_field("last_fetch_attempt"))
 
 
+def _is_whitelist(decorator):
+    """@frappe.whitelist and @frappe.whitelist(...)."""
+    target = decorator.func if hasattr(decorator, "func") else decorator
+    return getattr(target, "attr", "") == "whitelist"
+
+
+def _followable(call):
+    """Only calls that plainly name one of the app's own helpers.
+
+    helper(...), self.method(...) and module._helper(...). Not obj.get(...),
+    frappe.get_list(...) or anything else reached through another object's
+    public attribute: the index knows functions by name only, and a gate in
+    some unrelated function called "get" must not make every caller of
+    dict.get look gated.
+    """
+    func = call.func
+    if hasattr(func, "id"):
+        return True
+    if getattr(getattr(func, "value", None), "id", None) == "self":
+        return True
+    return getattr(func, "attr", "").startswith("_")
+
+
+def _called_name(call):
+    """frappe.has_permission(...) -> "has_permission"; f(...) -> "f"."""
+    func = call.func
+    return getattr(func, "attr", None) or getattr(func, "id", None)
+
+
 class TestEveryEndpointIsGated(unittest.TestCase):
     """A @frappe.whitelist() function is callable by any logged-in user.
 
@@ -239,24 +268,20 @@ class TestEveryEndpointIsGated(unittest.TestCase):
     walks every whitelisted function in the app and insists on a gate.
     """
 
-    #: A gate does not have to be written out in the function: these helpers
-    #: are gates, and delegating to them is the point of having them.
-    GATE_MARKERS = ("has_permission", "_require_login_read",
-                    # The statement check and the rebuild from a statement:
-                    # one gate each, named for what it allows.
-                    "_darf_pruefen", "_darf_ersetzen",
-                    # doc.check_permission(...), and the override's
-                    # _check_permissions next to ERPNext's own.
-                    "check_permission",
-                    # Role gates.
-                    "only_for",
-                    # Helpers whose first act is the gate, named for it:
-                    # the deletion repairs (System Manager and delete on
-                    # Bank Transaction), the reconciliation wizard (the
-                    # booking and the invoice), the partial payments
-                    # (write on the transfer).
-                    "_may_repair", "_wizard_documents",
-                    "_partial_payment_source")
+    #: What decides who may call: frappe's permission check, a document's
+    #: own check_permission, and a role gate. A gate does not have to be
+    #: written out in the endpoint -- delegating to a helper whose job it is
+    #: counts, and the walk below follows the calls to find out. It used to
+    #: be a list of helper NAMES, which had to grow with every helper and
+    #: broke silently when one was renamed.
+    GATES = ("has_permission", "check_permission", "only_for")
+
+    #: And a function that refuses on its own: frappe.PermissionError is what
+    #: a role check of its own throws (kontenpruefung._darf_pruefen).
+    REFUSAL = "PermissionError"
+
+    #: How far a call is followed. Every gate found so far sits within two.
+    DEPTH = 3
 
     #: Endpoints that legitimately carry no gate of their own, each with the
     #: reason. Anything not on this list must gate itself.
@@ -266,32 +291,27 @@ class TestEveryEndpointIsGated(unittest.TestCase):
         # frappe.get_list applies read permissions and User Permissions, so a
         # caller only ever sees the accesses they may read.
         "utils/client.py::get_fetch_groups",
-        # Delegates every login to fetch_all, which gates each one.
-        "utils/client.py::fetch_group",
-        # Returns one boolean from a Settings single. No document data.
-        "utils/client.py::is_tan_enabled",
         # Answering a permission question IS its job.
         "utils/client.py::has_page_permission",
         # frappe.desk.reportview.execute applies permissions itself.
         "utils/client.py::get_bank_transaction_wizard_list",
-        # The Kefiya page: frappe.get_list, so permissions and User
-        # Permissions apply to every row it shows.
-        "kefiya/page/kefiya_hub/kefiya_hub.py::get_overview",
-        "kefiya/page/kefiya_hub/kefiya_hub.py::get_imports",
         # Document.insert and Document.save check create and write.
         "kefiya/doctype/kefiya_bank_statement_import/"
         "kefiya_bank_statement_import.py::save_import_template",
         # frappe.get_list over the logins.
         "utils/account_kind.py::transfer_sources",
-        # Delegates to own_accounts, which reads through frappe.get_list.
-        "utils/own_transfer.py::own_account_query",
-        # Its _source reads the transfer only after has_permission on it.
-        "utils/limit_way_out.py::options",
     }
 
-    def _whitelisted(self):
+    def _functions(self):
+        """Every function of the app: {name: [node, ...]}, and the endpoints.
+
+        Methods are indexed by name as well, so self._helper() resolves like
+        a module function. A name defined twice is followed into each
+        definition; a gate in any of them counts.
+        """
         import ast
 
+        index, endpoints = {}, []
         for base, dirs, files in os.walk(APP_ROOT):
             dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
             for name in files:
@@ -300,27 +320,43 @@ class TestEveryEndpointIsGated(unittest.TestCase):
                 path = os.path.join(base, name)
                 with open(path, encoding="utf-8") as handle:
                     tree = ast.parse(handle.read())
+                rel = os.path.relpath(path, APP_ROOT)
                 for node in ast.walk(tree):
                     if not isinstance(node, (ast.FunctionDef,
                                              ast.AsyncFunctionDef)):
                         continue
-                    decorated = any(
-                        (isinstance(d, ast.Call)
-                         and getattr(d.func, "attr", "") == "whitelist")
-                        or getattr(d, "attr", "") == "whitelist"
-                        for d in node.decorator_list)
-                    if decorated:
-                        rel = os.path.relpath(path, APP_ROOT)
-                        yield rel, node.name, ast.dump(node)
+                    index.setdefault(node.name, []).append(node)
+                    if any(_is_whitelist(d) for d in node.decorator_list):
+                        endpoints.append((rel, node))
+        return index, endpoints
+
+    def _gated(self, node, index, depth, seen):
+        """Does this function, or one it calls, decide who may call it?"""
+        import ast
+
+        if id(node) in seen:
+            return False
+        seen.add(id(node))
+        for call in ast.walk(node):
+            if getattr(call, "attr", None) == self.REFUSAL:
+                return True
+            if not isinstance(call, ast.Call):
+                continue
+            name = _called_name(call)
+            if name in self.GATES:
+                return True
+            if depth and _followable(call) and name in index and any(
+                    self._gated(helper, index, depth - 1, seen)
+                    for helper in index[name]):
+                return True
+        return False
 
     def test_no_whitelisted_endpoint_is_open(self):
-        open_endpoints = []
-        for rel, name, dumped in self._whitelisted():
-            key = "{0}::{1}".format(rel, name)
-            if key in self.UNGATED_BY_DESIGN:
-                continue
-            if not any(marker in dumped for marker in self.GATE_MARKERS):
-                open_endpoints.append(key)
+        index, endpoints = self._functions()
+        open_endpoints = sorted(
+            "{0}::{1}".format(rel, node.name) for rel, node in endpoints
+            if "{0}::{1}".format(rel, node.name) not in self.UNGATED_BY_DESIGN
+            and not self._gated(node, index, self.DEPTH, set()))
 
         self.assertEqual(
             open_endpoints, [],
@@ -329,10 +365,45 @@ class TestEveryEndpointIsGated(unittest.TestCase):
             "UNGATED_BY_DESIGN with the reason.",
         )
 
+    def test_the_walk_tells_a_gate_from_none(self):
+        """Checked on code of its own, so it does not depend on which
+        endpoints the app happens to have: a walk that never follows a call,
+        or follows every one, would otherwise pass unnoticed."""
+        import ast
+
+        tree = ast.parse(
+            "def gate():\n"
+            "    frappe.has_permission('Bank Account', throw=True)\n"
+            "def behind_a_helper():\n"
+            "    gate()\n"
+            "    return 1\n"
+            "def get():\n"
+            "    frappe.only_for('System Manager')\n"
+            "def through_an_attribute():\n"
+            "    return row.get('iban')\n"
+            "def check_start(self):\n"
+            "    self.check_permission('write')\n"
+            "def through_self(self):\n"
+            "    self.check_start()\n"
+            "def open_one():\n"
+            "    return frappe.db.get_value('Bank Account', 'x', 'iban')\n")
+        index = {node.name: [node] for node in tree.body}
+        self.assertTrue(self._gated(index["behind_a_helper"][0], index,
+                                    self.DEPTH, set()))
+        self.assertFalse(self._gated(index["open_one"][0], index,
+                                     self.DEPTH, set()))
+        self.assertFalse(
+            self._gated(index["through_an_attribute"][0], index, self.DEPTH,
+                        set()),
+            "row.get(...) is not the app's get(); following it would pass "
+            "every endpoint that reads a dict.")
+        self.assertTrue(self._gated(index["through_self"][0], index,
+                                    self.DEPTH, set()))
+
     def test_the_allowlist_has_not_gone_stale(self):
         """An entry that no longer names a real endpoint hides the next one."""
-        found = {"{0}::{1}".format(rel, name)
-                 for rel, name, _dump in self._whitelisted()}
+        _index, endpoints = self._functions()
+        found = {"{0}::{1}".format(rel, node.name) for rel, node in endpoints}
         self.assertEqual(
             sorted(self.UNGATED_BY_DESIGN - found), [],
             "The allowlist names endpoints that no longer exist.",

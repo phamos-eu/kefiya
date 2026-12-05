@@ -1,40 +1,51 @@
-"""Keep a test's stand-in modules inside that test.
+"""Stand-in modules that stay inside the test that set them.
 
 Several tests here put a stand-in for frappe into sys.modules and import an
 app module against it. Outside a bench that is harmless: no real frappe is
-loaded, and every test brings its own. On a bench all tests run in ONE
-process with the real frappe, and two things leaked:
+loaded. On a bench all tests share ONE process with the real frappe, and each
+of these tests saved and restored sys.modules by hand -- a few keys each, so
+two things leaked:
 
 - a stand-in left in sys.modules, so the next test's ``from frappe import _``
   failed with "cannot import name '_' from 'frappe' (unknown location)" --
   32 tests in CI, none of them about what they failed on;
-- an app module imported (or reloaded) while the stand-in was there, which
-  kept the stand-in as its ``frappe`` for every later test.
+- an app module imported (or reloaded) against the stand-in, which kept it as
+  its ``frappe`` for every later test.
 
-isolate_modules snapshots sys.modules when the test starts and puts it back,
-exactly, when it ends: stand-ins go, and so does every module imported while
-they were in place.
+Both helpers snapshot the WHOLE of sys.modules and put it back exactly: the
+stand-ins go, and so does every module imported while they were in place.
 """
 
+import importlib
 import sys
 from unittest import mock
 
 
-def isolate_modules(testcase):
-    """Restore sys.modules after this test, whatever the test put there."""
-    patcher = mock.patch.dict(sys.modules)
+def stand_ins(testcase, replacements):
+    """Put `replacements` into sys.modules until this test ends."""
+    patcher = mock.patch.dict(sys.modules, replacements)
     patcher.start()
     testcase.addCleanup(patcher.stop)
 
 
-def import_fresh(name, replacements):
-    """Import `name` anew against `replacements`, leaving sys.modules as it was.
+def load_against(testcase, module, replacements, fresh=()):
+    """Import `module` anew against `replacements`, for this test only.
 
-    For a module loaded once at import time of a test file. Returns the new
-    module object; the one other tests import stays untouched.
+    :param fresh: further app modules to import anew as well, because
+        `module` imports them and they must see the stand-ins too
     """
-    import importlib
-
-    with mock.patch.dict(sys.modules, replacements):
+    stand_ins(testcase, replacements)
+    for name in (module, *fresh):
         sys.modules.pop(name, None)
-        return importlib.import_module(name)
+    return importlib.import_module(module)
+
+
+def import_fresh(module, replacements):
+    """The same at a test file's import time, where there is no test yet.
+
+    Returns a module object of its own; the one other tests import is left
+    untouched.
+    """
+    with mock.patch.dict(sys.modules, replacements):
+        sys.modules.pop(module, None)
+        return importlib.import_module(module)

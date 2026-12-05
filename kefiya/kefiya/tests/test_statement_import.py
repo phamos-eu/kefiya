@@ -383,7 +383,6 @@ class TestTheEndpointsGuardThemselves(unittest.TestCase):
         """Five construction sites disagreed about status, party and
         docstatus, so the same booking came out differently shaped depending
         on which path created it."""
-        import inspect
         import os
         # The repository root, counted from this test rather than from the
         # module: statement_import became a package (statement_import/
@@ -580,19 +579,7 @@ class TestTwoRealBookingsOfOneDayAndAmountBothArrive(unittest.TestCase):
         result, _ = self._run(entries)
         self.assertEqual(result["would_create"], 2)
 
-    def test_the_window_read_is_the_one_the_file_covers(self):
-        """An account with ten years of history is not loaded to import two
-        months of it."""
-        import inspect
-        source = inspect.getsource(persist._existing_budget)
-        # The file's days, widened by the booking budget's tolerance on both
-        # sides: what the file dates on the 1st the bank may book on the 28th.
-        self.assertIn('"date": ["between", [von, bis]]', source)
-        self.assertIn("min(days)", source)
-        self.assertIn("max(days)", source)
-        self.assertIn("booking_budget.TOLERANZ_TAGE", source)
-
-
+    # The window itself is run, not read: test_statement_import_runs.
 class TestTheBanksOwnFormatIsRead(unittest.TestCase):
     """MT940 was reported as an unknown layout while its parser sat one module
     away, reading every FinTS fetch.
@@ -685,14 +672,8 @@ class TestOneRoutingForBothReaders(unittest.TestCase):
     """The account routing is the part that went wrong once already. A second
     copy of it for a second file format is how that comes back."""
 
-    def test_both_readers_end_in_the_same_function(self):
-        import inspect
-        source = inspect.getsource(persist.read_entries)
-        # camt.053, MT940 and the CSV profiles: three readers, one router.
-        self.assertEqual(source.count("_address_entries("), 3)
-        self.assertIn("camt_statement.looks_like_camt(raw)", source)
-        self.assertIn("formats.looks_like_mt940(text)", source)
-
+    # Which file goes to which reader is run, not read:
+    # test_statement_import_runs.
     def test_the_routing_prefers_what_the_file_says(self):
         import inspect
         source = inspect.getsource(persist._address_entries)

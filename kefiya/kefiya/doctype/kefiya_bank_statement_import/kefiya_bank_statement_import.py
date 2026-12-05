@@ -208,6 +208,13 @@ class KefiyaBankStatementImport(Document):
 		against the doc, so a caller cannot import another file or into another
 		account (taken over from the original, #61).
 		"""
+		self.check_start(file_url, bank_account, company)
+		if mapping or template or (import_as and import_as != importer.BANK_TRANSACTION):
+			return self.start_mapped_import(mapping, template, import_as, counter_account, fee_account, row_accounts)
+		return self.start_profile_import()
+
+	def check_start(self, file_url, bank_account, company):
+		"""Throw unless this import may start: for both ways, before they part."""
 		# frm.call sends the whole form, and run_doc_method builds this doc from it, so its
 		# file, bank account and company are the client's. Only the saved values count.
 		self.reload()
@@ -217,29 +224,15 @@ class KefiyaBankStatementImport(Document):
 				frappe.throw(_('{0} does not match this import.').format(_(self.meta.get_label(fieldname))))
 		if self.status in ('Queued', 'In Progress') and is_job_enqueued(self.job_id()):
 			frappe.throw(_('This import is running already.'))
-
-		# Before the two ways part: a file read by its format is no reason to
-		# import into another company's bank account (test_bank_statement_
-		# import_security; the check used to sit on the mapped way only).
+		# A file read by its format is no reason to import into another company's bank
+		# account; the check used to sit on the mapped way only.
 		if frappe.db.get_value('Bank Account', self.bank_account, 'company') != self.company:
 			frappe.throw(_('Bank Account {0} does not belong to company {1}.').format(self.bank_account, self.company))
 
-		mapped = mapping or template or (import_as and import_as != importer.BANK_TRANSACTION)
-		if not mapped:
-			return self.start_profile_import()
-
+	def start_mapped_import(self, mapping, template, import_as, counter_account, fee_account, row_accounts):
+		"""The wizard's way: a column mapping, checked here and run in the background."""
 		rawdata = self.read_file()
-		if not mapping and template:
-			candidate = statement_templates.get_candidate(template)
-			if not candidate:
-				frappe.throw(_('Template {0} not found.').format(template))
-			mapping = (statement_templates.suggest(rawdata, [candidate]) or candidate)['mapping']
-		elif not mapping:
-			statement_format, header_index = find_header(rawdata)
-			if not statement_format:
-				frappe.throw(_('Choose a column mapping for this file.'))
-			mapping = dict(PRESETS[statement_format], header_row=header_index)
-			template = statement_templates.BUILTIN_PREFIX + statement_format
+		mapping, template = self.resolve_mapping(rawdata, mapping, template)
 		settings = self.check_import(rawdata, mapping, import_as, counter_account, fee_account, row_accounts)
 		settings.update({
 			'template': template,
@@ -264,6 +257,25 @@ class KefiyaBankStatementImport(Document):
 			docname=self.name,
 		)
 
+	@staticmethod
+	def resolve_mapping(rawdata, mapping, template):
+		"""The mapping to import with, and the template it came from.
+
+		Given as is; else the template's, fitted to this file; else the built-in
+		one for a DKB or PayPal export recognised by its header.
+		"""
+		if mapping:
+			return mapping, template
+		if template:
+			candidate = statement_templates.get_candidate(template)
+			if not candidate:
+				frappe.throw(_('Template {0} not found.').format(template))
+			return (statement_templates.suggest(rawdata, [candidate]) or candidate)['mapping'], template
+		statement_format, header_index = find_header(rawdata)
+		if not statement_format:
+			frappe.throw(_('Choose a column mapping for this file.'))
+		return (dict(PRESETS[statement_format], header_row=header_index),
+				statement_templates.BUILTIN_PREFIX + statement_format)
 
 	def start_profile_import(self):
 		"""Book the file by the format it was recognised as (camt.053, MT940,

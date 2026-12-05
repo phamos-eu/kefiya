@@ -275,16 +275,17 @@ def custom_create_payment_entry_bts(
 ):
     """ERPNext's Payment Entry from a Bank Transaction, at the bank's rate.
 
-    A wrapper, not a copy. ERPNext builds the entry -- with its permission
-    checks, party account and validation, which differ between v15 and v16
-    and must stay ERPNext's -- and returns it unsaved (allow_edit). Only the
-    amounts and exchange rates are then set from the rate the statement
-    stated, where that one rate decides the entry (see bank_exchange_rate).
-    Everywhere else this is ERPNext's function, called exactly as before.
+    A wrapper, not a copy. ERPNext builds the entry -- with its party account
+    and validation, which differ between v15 and v16 and must stay ERPNext's
+    -- and returns it unsaved (allow_edit). Only the amounts and exchange
+    rates are then set from the rate the statement stated, where that one
+    rate decides the entry (see bank_exchange_rate). Everywhere else this is
+    ERPNext's function, called exactly as before.
+
+    Permissions are checked here first, as for the Journal Entry next door:
+    ERPNext 16 checks them in its own function, ERPNext 15 only when the
+    entry is inserted -- and the bank-rate path changes it before that.
     """
-    # ERPNext 16 checks these in its own function; ERPNext 15 only when the
-    # entry is inserted, and the bank-rate path below changes it before that.
-    # Same gate as the Journal Entry next door.
     _check_permissions(bank_transaction_name, party_type, party)
 
     from erpnext.accounts.doctype.bank_reconciliation_tool import (

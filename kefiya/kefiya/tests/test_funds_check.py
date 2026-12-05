@@ -8,14 +8,12 @@ bank refuses itself. A balance that is not recent blocks.
 """
 
 import datetime
-import importlib
-import sys
 import types
 import unittest
 
 from kefiya.utils import funds_check as fc
 
-from kefiya.kefiya.tests.module_isolation import isolate_modules
+from kefiya.kefiya.tests.module_isolation import load_against
 
 NOW = datetime.datetime(2026, 11, 1, 12, 0)
 
@@ -115,27 +113,13 @@ def _fake(account, transfers, may_see=True, stamp=True):
 
 class TestTheCheckOnSend(unittest.TestCase):
 
-    def setUp(self):
-        isolate_modules(self)
-        super().setUp()
-
     def run_check(self, docs, account, transfers=(), may_see=True,
                   stamp=True, scheduled=False):
-        keys = ("frappe", "frappe.utils", "kefiya.utils.balance_visibility")
-        saved = {k: sys.modules.get(k) for k in keys}
         fake, utils, bv = _fake(account, list(transfers), may_see, stamp)
-        sys.modules.update({"frappe": fake, "frappe.utils": utils,
-                            "kefiya.utils.balance_visibility": bv})
-        try:
-            mod = importlib.reload(fc)
-            return mod.check(docs, scheduled)
-        finally:
-            for k, m in saved.items():
-                if m is None:
-                    sys.modules.pop(k, None)
-                else:
-                    sys.modules[k] = m
-            importlib.reload(fc)
+        mod = load_against(self, "kefiya.utils.funds_check", {
+            "frappe": fake, "frappe.utils": utils,
+            "kefiya.utils.balance_visibility": bv})
+        return mod.check(docs, scheduled)
 
     ACCOUNT = {"custom_account_balance": 1000.0, "custom_credit_line": 0.0,
                "custom_last_successful_fetch": NOW - datetime.timedelta(
