@@ -40,7 +40,7 @@ def _iban_of(bank_account):
 
 
 @frappe.whitelist()
-def own_accounts(kefiya_login=None, company=None):
+def own_accounts(kefiya_login: str | None = None, company: str | None = None):
     """The company's own accounts, minus the one being paid from.
 
     The paying account is left out on purpose: a transfer from an account to
@@ -92,7 +92,8 @@ def own_accounts(kefiya_login=None, company=None):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def own_account_query(doctype, txt, searchfield, start, page_len, filters):
+def own_account_query(doctype: str, txt: str, searchfield: str, start: int,
+                      page_len: int, filters: dict | None):
     """Link-field query behind the Own Account picker.
 
     Same list as own_accounts(), in the shape a Link field wants. The search

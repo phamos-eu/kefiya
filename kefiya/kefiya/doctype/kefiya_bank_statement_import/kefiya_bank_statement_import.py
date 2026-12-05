@@ -110,7 +110,7 @@ class KefiyaBankStatementImport(Document):
 			return f.read()
 
 	@frappe.whitelist()
-	def plan_import(self, file_url, bank_account=None):
+	def plan_import(self, file_url: str, bank_account: str | None = None):
 		"""Report what an import would do, without writing anything.
 
 		A bulk insert of bookings is the kind of write that should be looked
@@ -127,7 +127,8 @@ class KefiyaBankStatementImport(Document):
 		return statement_import.without_entries(summary)
 
 	@frappe.whitelist()
-	def get_preview(self, mapping=None, template=None, import_as=None):
+	def get_preview(self, mapping: str | dict | None = None, template: str | None = None,
+					import_as: str | None = None):
 		"""Show what an import with this mapping would do; nothing is written.
 
 		Without a mapping, the given template is used, else the one that fits the file,
@@ -193,8 +194,11 @@ class KefiyaBankStatementImport(Document):
 		return preview
 
 	@frappe.whitelist(methods=["POST"])
-	def start_import(self, file_url=None, bank_account=None, company=None, mapping=None, template=None,
-					 import_as=None, counter_account=None, fee_account=None, row_accounts=None):
+	def start_import(self, file_url: str | None = None, bank_account: str | None = None,
+					 company: str | None = None, mapping: str | dict | None = None,
+					 template: str | None = None, import_as: str | None = None,
+					 counter_account: str | None = None, fee_account: str | None = None,
+					 row_accounts: str | dict | None = None):
 		"""Import this doc's file into this doc's bank account.
 
 		Two ways, one entry point:
@@ -468,7 +472,7 @@ class KefiyaBankStatementImport(Document):
 		self.publish_status()
 
 	@frappe.whitelist()
-	def plan_rebuild(self, file_url, bank_account=None):
+	def plan_rebuild(self, file_url: str, bank_account: str | None = None):
 		"""What rebuilding the account from this statement would do.
 
 		Not an import: an import adds what is missing and keeps what is
@@ -481,7 +485,7 @@ class KefiyaBankStatementImport(Document):
 		return auszug_einlesen.plan(file_url, bank_account or self.bank_account)
 
 	@frappe.whitelist()
-	def start_rebuild(self, file_url, bank_account=None):
+	def start_rebuild(self, file_url: str, bank_account: str | None = None):
 		frappe.has_permission(
 			"Kefiya Bank Statement Import", ptype="write", doc=self, throw=True)
 		return auszug_einlesen.start(
@@ -627,7 +631,8 @@ def import_log_row(entry) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def save_import_template(template_name, mapping, header_columns=None):
+def save_import_template(template_name: str, mapping: str | dict,
+						 header_columns: str | list | None = None):
 	"""Save a column mapping as a template, or update the template of this name."""
 	if isinstance(header_columns, str):
 		header_columns = json.loads(header_columns)
