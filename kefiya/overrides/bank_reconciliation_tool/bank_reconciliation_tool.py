@@ -46,17 +46,17 @@ def exchange_rate_for(bank_fx, from_currency, to_currency, posting_date):
 
 @frappe.whitelist()
 def custom_create_journal_entry_bts(
-    bank_transaction_name,
-    reference_number=None,
-    reference_date=None,
-    posting_date=None,
-    entry_type=None,
-    second_account=None,
-    account=None,
-    mode_of_payment=None,
-    party_type=None,
-    party=None,
-    allow_edit=None,
+    bank_transaction_name: str,
+    reference_number: str | None = None,
+    reference_date: str | None = None,
+    posting_date: str | None = None,
+    entry_type: str | None = None,
+    second_account: str | None = None,
+    account: str | None = None,
+    mode_of_payment: str | None = None,
+    party_type: str | None = None,
+    party: str | None = None,
+    allow_edit: bool | None = None,
 ):
     _check_permissions(bank_transaction_name, party_type, party)
 
@@ -261,27 +261,35 @@ def custom_create_journal_entry_bts(
 
 @frappe.whitelist()
 def custom_create_payment_entry_bts(
-    bank_transaction_name,
-    reference_number=None,
-    reference_date=None,
-    party_type=None,
-    party=None,
-    posting_date=None,
-    mode_of_payment=None,
-    project=None,
-    cost_center=None,
-    allow_edit=None,
-    company_bank_account=None,
+    bank_transaction_name: str,
+    reference_number: str | None = None,
+    reference_date: str | None = None,
+    party_type: str | None = None,
+    party: str | None = None,
+    posting_date: str | None = None,
+    mode_of_payment: str | None = None,
+    project: str | None = None,
+    cost_center: str | None = None,
+    allow_edit: bool | None = None,
+    company_bank_account: str | None = None,
 ):
     """ERPNext's Payment Entry from a Bank Transaction, at the bank's rate.
 
-    A wrapper, not a copy. ERPNext builds the entry -- with its permission
-    checks, party account and validation, which differ between v15 and v16
-    and must stay ERPNext's -- and returns it unsaved (allow_edit). Only the
-    amounts and exchange rates are then set from the rate the statement
-    stated, where that one rate decides the entry (see bank_exchange_rate).
-    Everywhere else this is ERPNext's function, called exactly as before.
+    A wrapper, not a copy. ERPNext builds the entry -- with its party account
+    and validation, which differ between v15 and v16 and must stay ERPNext's
+    -- and returns it unsaved (allow_edit). Only the amounts and exchange
+    rates are then set from the rate the statement stated, where that one
+    rate decides the entry (see bank_exchange_rate). Everywhere else this is
+    ERPNext's function, called exactly as before.
+
+    Permissions are checked here first, as for the Journal Entry next door.
+    ERPNext checks them as well, but only once it is called -- this way they
+    stand before the bank-rate path reads anything.
+
+    The argument types are ERPNext's own (Frappe checks them on the call).
     """
+    _check_permissions(bank_transaction_name, party_type, party)
+
     from erpnext.accounts.doctype.bank_reconciliation_tool import (
         bank_reconciliation_tool as core)
     from kefiya.utils.bank_exchange_rate import FIELDS, payment_entry_values

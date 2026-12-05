@@ -120,14 +120,16 @@ class TestTheLogTellsThemApart(unittest.TestCase):
         """A bank that does not offer HKCDB must not fail the whole run."""
         from kefiya.utils import client
 
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn('"standing_orders", "standing_orders"', source)
 
     def test_the_orders_reach_the_forecast(self):
         """Read and counted is not enough -- the forecast stayed empty."""
         from kefiya.utils import client
 
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("bank_held_orders.items_from(rows,", source)
         self.assertIn("payment_kinds=(bank_held_orders.KIND,)", source)
 
@@ -137,9 +139,11 @@ class TestTheLogTellsThemApart(unittest.TestCase):
         path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__)))),
-            "public", "js", "controllers", "bank_refresh.js")
+            "public", "js", "controllers", "fetch_log.js")
         with open(path, encoding="utf-8") as handle:
             source = handle.read()
+        # The labels live in the fetch log since bank_refresh.js handed the
+        # report over to it; report(label, key, ...) is how it names a line.
         self.assertNotIn('__("Standing orders"), "scheduled_debits"', source)
-        self.assertIn('__("Scheduled debits"), "scheduled_debits"', source)
+        self.assertIn('report(__("Scheduled debits"), "scheduled_debits"', source)
         self.assertIn('__("Standing orders"), "standing_orders"', source)

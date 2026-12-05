@@ -85,8 +85,22 @@ class TestTheRemainingSaveGivesWay(unittest.TestCase):
     def _code():
         """The helper's body without its docstring -- which discusses the very
         calls these tests assert are absent."""
-        source = inspect.getsource(caps._write_rows_through_deadlock)
-        return source.replace(caps._write_rows_through_deadlock.__doc__ or "", "")
+        # Cut by position, not by text: since Python 3.13 __doc__ comes back
+        # dedented, so replacing it in the indented source found nothing and
+        # the docstring's own "db.rollback(" failed the test.
+        import ast
+        import textwrap
+
+        source = textwrap.dedent(
+            inspect.getsource(caps._write_rows_through_deadlock))
+        func = ast.parse(source).body[0]
+        first = func.body[0]
+        if isinstance(first, ast.Expr) and isinstance(
+                getattr(first, "value", None), ast.Constant):
+            lines = source.split("\n")
+            del lines[first.lineno - 1:first.end_lineno]
+            source = "\n".join(lines)
+        return source
 
     def test_it_retries_on_a_deadlock(self):
         code = self._code()

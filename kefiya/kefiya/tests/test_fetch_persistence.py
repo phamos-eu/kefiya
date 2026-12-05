@@ -15,9 +15,13 @@ class TestNothingIsOnlyCounted(unittest.TestCase):
     bank and then report a bare count -- the data was dropped on the floor."""
 
     def test_every_retrieval_persists_something(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
+        # fetch_all itself no longer counts anything. The extras do report a
+        # count -- of the standing orders, AFTER refresh_planned_payments has
+        # written them, which is a summary, not the defect.
         self.assertNotIn(
-            '"count": len(', source,
+            '"count": len(', inspect.getsource(client.fetch_all),
             "Counting a result instead of storing it is the whole defect.",
         )
         for helper in ("store_balance", "download_statements",
@@ -27,7 +31,8 @@ class TestNothingIsOnlyCounted(unittest.TestCase):
                 "{0} must be reached from fetch_all.".format(helper))
 
     def test_holdings_are_fetched_too(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("get_fints_holdings()", source)
         self.assertIn("refresh_holdings", source)
 
@@ -88,7 +93,7 @@ class TestBalanceOnTheBookings(unittest.TestCase):
         looks right is worse than an empty field."""
         source = self._source()
         self.assertIn('"date": ("between", [start, anchor])', source)
-        self.assertIn('result["reason"] = "no fetch window"', source)
+        self.assertIn('result["reason"] = _("no fetch window")', source)
 
     def test_drafts_are_not_bookings(self):
         source = self._source()
@@ -106,7 +111,8 @@ class TestBalanceOnTheBookings(unittest.TestCase):
         self.assertIn('has_field("bank_balance")', source)
 
     def test_it_is_reached_from_the_fetch(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("apply_running_balance", source)
         self.assertIn("from_date=kefiya_import.from_date", source)
 
@@ -132,7 +138,8 @@ class TestPendingEntriesGoIntoTheForecast(unittest.TestCase):
     """
 
     def test_they_are_written_as_planned_payments(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("normalize_pending_entries", source)
         self.assertIn("PENDING_KIND", source)
 
@@ -168,11 +175,13 @@ class TestPendingEntriesGoIntoTheForecast(unittest.TestCase):
 
     def test_the_two_sweeps_cannot_cancel_each_other(self):
         """refresh_planned_payments cancels whatever it was not told about."""
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertEqual(
-            source.count("payment_kinds="), 3,
-            "Pending entries, dated debits and dated transfers are written in"
-            " three separate calls; unscoped, each would cancel what the"
+            source.count("payment_kinds="), 4,
+            "Pending entries, dated debits, dated transfers and the bank's"
+            " standing orders are written in four separate calls; unscoped,"
+            " each would cancel what the"
             " others just wrote.",
         )
         sweep = inspect.getsource(planned_payment.refresh_planned_payments)
@@ -209,16 +218,25 @@ class TestPendingFetchIsSafe(unittest.TestCase):
     def test_include_pending_reaches_the_library(self):
         raw = inspect.getsource(FinTSController._get_transactions_raw)
         self.assertIn("include_pending=False", raw)
+        # Both readers are handed the flag; the camt result is unpacked in
+        # _as_transactions, where the resume after a release lands as well.
+        self.assertIn("self._as_transactions(result, include_pending)", raw)
+        self.assertIn("include_pending, fallback=fetch_mt940)", raw)
         self.assertIn(
-            "if include_pending:", raw,
+            "include_pending",
+            inspect.getsource(FinTSController._as_transactions),
             "The camt path has to add the pending streams, not ignore them.",
         )
-        self.assertIn(
-            "streams += [x for x in (result[1] or []) if x]", raw,
-            "And it has to filter them: a bank that sends no pending block "
-            "yields [None], which is truthy, and the parser dies on it -- one "
-            "missing optional field took out holdings and statements too.",
-        )
+        # And it has to filter them: a bank that sends no pending block
+        # yields [None], which is truthy, and the parser dies on it -- one
+        # missing optional field took out holdings and statements too. The
+        # filter lives in camt_shape now, so it is run rather than read.
+        from kefiya.utils import camt_shape
+
+        self.assertEqual(
+            camt_shape.streams_in(([b"<booked/>"], [None]),
+                                  include_pending=True),
+            [b"<booked/>"])
 
 
 class TestStatementsAreDownloaded(unittest.TestCase):
@@ -267,11 +285,14 @@ class TestCreditCardTransactionsAreBooked(unittest.TestCase):
             fetch_persistence.store_credit_card_transactions)
 
     def test_they_become_bank_transactions(self):
+        """Through the one constructor, like every other booking -- and so
+        as a draft: submitting is an approval, given at the document."""
         source = self._source()
-        self.assertIn('"doctype": "Bank Transaction"', source)
-        self.assertIn('"docstatus": 1', source)
+        self.assertIn("statement_import.create_booking(", source)
 
     def test_a_repeated_fetch_is_harmless(self):
+        """The same question every import asks: written before under this
+        reference, or delivered by the bank already (statement_import)."""
         source = self._source()
-        self.assertIn('frappe.db.exists("Bank Transaction"', source)
-        self.assertIn("hashlib.md5", source)
+        self.assertIn("statement_import.is_already_booked(", source)
+        self.assertIn("statement_import.reference_number(", source)

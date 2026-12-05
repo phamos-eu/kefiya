@@ -16,11 +16,12 @@ refusal is raised -- not only that the lines are there.
 """
 
 import os
-import sys
 import types
 import unittest
 
 from kefiya.utils import four_eyes
+
+from kefiya.kefiya.tests.module_isolation import stand_ins
 
 
 class _Refused(Exception):
@@ -116,17 +117,12 @@ class TestEnforceRuns(unittest.TestCase):
 
     def _run(self, session_user, owner, stored_modified_by, total=500,
              ceiling=0, new=False, user_roles=(), exempt_roles=()):
-        saved = sys.modules.get("frappe")
-        sys.modules["frappe"] = _fake_frappe(
+        # enforce() imports frappe where it runs, so the stand-in only has
+        # to be in sys.modules for the call.
+        stand_ins(self, {"frappe": _fake_frappe(
             session_user, stored_modified_by, ceiling, user_roles,
-            exempt_roles)
-        try:
-            four_eyes.enforce(_Transfer(owner, total, new=new))
-        finally:
-            if saved is None:
-                del sys.modules["frappe"]
-            else:
-                sys.modules["frappe"] = saved
+            exempt_roles)})
+        four_eyes.enforce(_Transfer(owner, total, new=new))
 
     def test_self_approval_is_refused(self):
         with self.assertRaises(_Refused) as ctx:

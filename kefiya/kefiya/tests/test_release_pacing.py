@@ -34,8 +34,10 @@ Drei Dinge haelt dieser Test fest:
 
 import datetime
 import os
+import types
 import unittest
 
+from kefiya.kefiya.tests.module_isolation import stand_ins
 from kefiya.utils import release_pacing
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -121,9 +123,28 @@ class TestWerDieUhrzeitNotiert(unittest.TestCase):
 
     def test_merken_wirft_nie(self):
         """Der Abruf, den die Freigabe eben freigeschaltet hat, darf nicht
-        daran scheitern, dass die Uhrzeit nicht notiert werden konnte."""
-        release_pacing.note_release()          # ohne Site: faellt still durch
+        daran scheitern, dass die Uhrzeit nicht notiert werden konnte.
+
+        Gegen ein frappe, dessen local jeden Zugriff verweigert -- auf der
+        Bench gibt es eine Site, und "ohne Site" waere dort nicht zu pruefen.
+        """
+        class Verweigert:
+            def __getattr__(self, name):
+                raise RuntimeError("object is not bound")
+
+            def __setattr__(self, name, value):
+                raise RuntimeError("object is not bound")
+
+        stand_ins(self, {"frappe": types.SimpleNamespace(local=Verweigert())})
+        release_pacing.note_release()
         self.assertIsNone(release_pacing.last_release())
+
+    def test_gemerkt_ist_gemerkt(self):
+        stand_ins(self, {"frappe": types.SimpleNamespace(
+            local=types.SimpleNamespace())})
+        jetzt = datetime.datetime(2026, 12, 5, 9, 30)
+        release_pacing.note_release(jetzt)
+        self.assertEqual(release_pacing.last_release(), jetzt)
 
     def test_die_tan_strecke_notiert_die_freigabe(self):
         quelle = self._quelle("utils", "fints_tan_session.py")

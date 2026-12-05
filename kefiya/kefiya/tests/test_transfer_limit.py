@@ -56,7 +56,8 @@ class TestTheLimitComesFromTheBank(unittest.TestCase):
         )
 
     def test_it_is_refreshed_on_every_fetch(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("refresh_transfer_limit", source)
         self.assertIn('"transfer_limit", "transfer_limit"', source)
 
@@ -108,7 +109,7 @@ class TestNothingLeavesOverTheLimit(unittest.TestCase):
 
     def test_an_unknown_limit_blocks_nothing_and_claims_nothing(self):
         source = inspect.getsource(transfer_limit.check_batch)
-        self.assertIn('"reason": "no limit known"', source)
+        self.assertIn('"reason": _("no limit known")', source)
 
     def test_a_per_order_limit_is_judged_per_order(self):
         """The bank sees one message per order even when they go together."""

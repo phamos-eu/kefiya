@@ -10,10 +10,11 @@ rule that only a draft follows its line.
 """
 
 import datetime
-import importlib
 import sys
 import types
 import unittest
+
+from kefiya.kefiya.tests.module_isolation import load_against
 
 
 class _Doc:
@@ -105,22 +106,12 @@ class _Base(unittest.TestCase):
         self.store.on_transfer_save = None
         self.store.on_line_save = None
         frappe, utils = _fake_frappe(self.store)
-        self._saved_modules = {k: sys.modules.get(k) for k in ("frappe", "frappe.utils")}
-        sys.modules["frappe"] = frappe
-        sys.modules["frappe.utils"] = utils
-        sys.modules.pop("kefiya.utils.forecast_transfer_link", None)
-        self.link = importlib.import_module("kefiya.utils.forecast_transfer_link")
+        self.link = load_against(self, "kefiya.utils.forecast_transfer_link",
+                                 {"frappe": frappe, "frappe.utils": utils})
         # both hooks wired, as the controllers wire them
         self.store.on_transfer_save = self.link.carry_transfer_to_forecast
         self.store.on_line_save = self.link.carry_forecast_to_draft
 
-    def tearDown(self):
-        for k, v in self._saved_modules.items():
-            if v is None:
-                sys.modules.pop(k, None)
-            else:
-                sys.modules[k] = v
-        sys.modules.pop("kefiya.utils.forecast_transfer_link", None)
 
 
 class TestTheLineMovesTheDraft(_Base):

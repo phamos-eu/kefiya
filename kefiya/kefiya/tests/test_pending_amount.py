@@ -17,11 +17,11 @@ the same way, whatever mt940 is installed here.
 """
 
 import datetime
-import importlib
-import sys
 import types
 import unittest
 from decimal import Decimal
+
+from kefiya.kefiya.tests.module_isolation import load_against
 
 
 class _InstanceAmount:
@@ -53,21 +53,9 @@ def _fake_frappe():
 class TestPendingEntriesWithAnAmountObject(unittest.TestCase):
 
     def setUp(self):
-        self.saved = {k: sys.modules.get(k)
-                      for k in ("frappe", "frappe.utils",
-                                "kefiya.utils.planned_payment")}
         fake, utils = _fake_frappe()
-        sys.modules["frappe"] = fake
-        sys.modules["frappe.utils"] = utils
-        sys.modules.pop("kefiya.utils.planned_payment", None)
-        self.pp = importlib.import_module("kefiya.utils.planned_payment")
-
-    def tearDown(self):
-        for key, module in self.saved.items():
-            if module is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = module
+        self.pp = load_against(self, "kefiya.utils.planned_payment",
+                               {"frappe": fake, "frappe.utils": utils})
 
     def test_the_stand_in_fails_like_the_instance(self):
         with self.assertRaises(AttributeError):

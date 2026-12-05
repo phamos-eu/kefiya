@@ -20,7 +20,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
 
 from kefiya.utils import fints_controller, fints_controller_legacy, tan_challenge
-from kefiya.utils.fints_controller import FetchRefused, FetchTanRequired
+from kefiya.utils.fints_controller import FetchRefused, FetchTanRequired, TanInteractionRequired
 from kefiya.utils.fints_controller_legacy import TanAuthenticationRequired
 
 CONTROLLERS = (fints_controller.FinTSController, fints_controller_legacy.FinTSController)
@@ -35,7 +35,32 @@ def make_controller(cls):
     controller.fints_connection = MagicMock()
     controller.get_fints_account_by_iban = MagicMock()
     controller.interactive = MagicMock()
+    if cls is fints_controller.FinTSController:
+        # No dialog standing, so a fetch opens one, as on a fresh login. A
+        # mock would otherwise read as one, and this controller's
+        # client_session would join it unopened.
+        controller.fints_connection._standing_dialog = None
+        # This fork's controller reads the statements through the library's
+        # internals to keep a TAN challenge (_get_transactions_raw), and parks
+        # and announces that challenge itself. Both are tested elsewhere; here
+        # the statement request is the library's public one, as in the legacy
+        # controller, and nothing is parked.
+        controller._get_transactions_raw = (
+            lambda account, start, end, include_pending=False:
+            controller.fints_connection.get_transactions(account, start, end))
+        controller.ask_for_tan = MagicMock()
+        controller._publish_tan_prompt = MagicMock()
+        controller._await_release = MagicMock(return_value=None)
+        controller._park_tan_challenge = MagicMock(return_value=True)
     return controller
+
+
+#: What a TAN request on the fetch ends in. The legacy controller can only
+#: say that a TAN is needed; this fork's controller asks for it.
+TAN_ON_FETCH = {
+    fints_controller.FinTSController: TanInteractionRequired,
+    fints_controller_legacy.FinTSController: FetchTanRequired,
+}
 
 
 class TestFetchTanRequired(FrappeTestCase):
@@ -47,7 +72,7 @@ class TestFetchTanRequired(FrappeTestCase):
                 controller.fints_connection.get_transactions.return_value = MagicMock(
                     spec=NeedTANResponse
                 )
-                with self.assertRaises(FetchTanRequired):
+                with self.assertRaises(TAN_ON_FETCH[cls]):
                     controller.get_fints_transactions(start, add_days(getdate(), -1))
 
     def test_sca_required_error_on_fetch_raises_clear_error(self):
@@ -296,8 +321,11 @@ def bank_responds(code, text, exc):
 
 class TestFetchBankRefusal(FrappeTestCase):
     def test_9010_shows_the_bank_reason_instead_of_bpd(self):
-        # fints says "could not fetch BPD" for any 9010, also on the fetch
-        for cls in CONTROLLERS:
+        # fints says "could not fetch BPD" for any 9010, also on the fetch.
+        # Legacy only: this fork's controller says it one level up, in
+        # import_fints_transactions, where the failed fetch is also written
+        # to the login (bank_refusal_text, test_one_bank_code_table).
+        for cls in (fints_controller_legacy.FinTSController,):
             with self.subTest(controller=cls.__module__):
                 controller = make_controller(cls)
                 controller.fints_connection.connection.session = requests.Session()
@@ -406,6 +434,18 @@ class TestResolveTanInteraction(FrappeTestCase):
         self.assertEqual(result["status"], "tan_required")
 
 
+def own_client_classes_off():
+    """This fork builds its client from the library's class plus the VoP
+    branch and the bank quirks; off, it is FinTS3PinTanClient as patched."""
+    from contextlib import ExitStack
+
+    from kefiya.utils import fints_bank_quirks, fints_vop_client
+    stack = ExitStack()
+    stack.enter_context(patch.object(fints_vop_client, "client_class", return_value=None))
+    stack.enter_context(patch.object(fints_bank_quirks, "with_bank_quirks", side_effect=lambda cls: cls))
+    return stack
+
+
 class TestLoginRejected(FrappeTestCase):
     def test_wrong_pin_at_dialog_start_is_explained(self):
         for cls in CONTROLLERS:
@@ -419,6 +459,7 @@ class TestLoginRejected(FrappeTestCase):
                 with patch("frappe.get_doc", return_value=kefiya_login), \
                         patch("frappe.has_permission"), \
                         patch(cls.__module__ + ".FinTS3PinTanClient", return_value=fints_client), \
+                        own_client_classes_off(), \
                         self.assertRaises(fints_controller.LoginRejected) as ctx:
                     cls("DKB Test")
                 message = str(ctx.exception)

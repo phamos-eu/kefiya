@@ -200,6 +200,13 @@ class TestKefiyaLoginBankLogo(FrappeTestCase):
         result = (image_bytes(64, color=color), "https://www.example-bank.de/icon.png") if found else None
         return patch.object(bank_logo, "fetch_bank_logo", return_value=result)
 
+    def give_logo(self, color: str = "red") -> str:
+        """The logo looked up and attached, the way loading the accounts does
+        it (fetch_bank_logo_if_missing) -- a plain save does not look."""
+        with self.lookup(found=True, color=color):
+            self.login.fetch_bank_logo()
+        return self.login.bank_logo
+
     def save(self, **values) -> str:
         self.login.update(values)
         self.login.flags.ignore_mandatory = self.login.flags.ignore_links = True
@@ -223,26 +230,34 @@ class TestKefiyaLoginBankLogo(FrappeTestCase):
         self.insert_lookup.assert_called_once_with(FINTS_URL)
         self.assertFalse(self.login.bank_logo)
 
-    def test_save_without_logo_looks_it_up_again(self):
+    def test_a_plain_save_does_not_look_it_up(self):
+        """In this fork a save does not go out to the bank's website. The FinTS
+        controller saves the login several times inside a bank dialog, some of
+        them while a TAN is pending, and a bank without a findable icon cost
+        each of those saves a round of HTTP timeouts. A missing logo is filled
+        in after the accounts were loaded instead."""
         with self.lookup(found=True) as lookup:
-            url = self.save()
-        lookup.assert_called_once_with(FINTS_URL)
+            self.save(blz="87654321")
+        lookup.assert_not_called()
+        self.assertFalse(frappe.db.get_value("Kefiya Login", LOGIN_NAME, "bank_logo"))
+
+    def test_the_lookup_attaches_a_png(self):
+        url = self.give_logo()
         self.assertTrue(url.startswith("/private/files/"), url)
         self.assertTrue(url.endswith(".png"), url)
         self.assertEqual(frappe.db.get_value("Kefiya Login", LOGIN_NAME, "bank_logo"), url)
         self.assertEqual(self.attached_logo_urls(), [url])
 
     def test_save_with_logo_leaves_it_alone(self):
-        with self.lookup(found=True):
-            url = self.save()
+        url = self.give_logo()
         with self.lookup(found=True, color="blue") as lookup:
             self.save(blz="87654321")
         lookup.assert_not_called()
         self.assertEqual(self.attached_logo_urls(), [url])
 
     def test_changed_endpoint_replaces_the_logo(self):
-        with self.lookup(found=True):
-            first = self.save()
+        first = self.give_logo()
+        self.assertTrue(first)
         with self.lookup(found=True, color="blue") as lookup:
             second = self.save(fints_url="https://fints.other-bank.de/fints")
         lookup.assert_called_once_with("https://fints.other-bank.de/fints")
@@ -273,15 +288,14 @@ class TestKefiyaLoginBankLogo(FrappeTestCase):
         earlier = self.new_import()
         self.assertFalse(earlier.bank_logo)
 
-        with self.lookup(found=True):
-            url = self.save()
+        url = self.give_logo()
+        self.assertTrue(url)
         self.assertEqual(frappe.db.get_value("Kefiya Import", earlier.name, "bank_logo"), url)
         # a later import picks it up through fetch_from
         self.assertEqual(self.new_import().bank_logo, url)
 
     def test_removing_the_logo_by_hand_clears_it_on_the_imports(self):
-        with self.lookup(found=True):
-            self.save()
+        self.give_logo()
         kefiya_import = self.new_import()
         self.assertTrue(kefiya_import.bank_logo)
 

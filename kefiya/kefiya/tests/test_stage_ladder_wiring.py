@@ -10,11 +10,11 @@ them.
 """
 
 import datetime
-import importlib
 import inspect
-import sys
 import types
 import unittest
+
+from kefiya.kefiya.tests.module_isolation import load_against
 
 IBAN_A = "DE89370400440532013000"   # published example
 IBAN_B = "DE02120300000000202051"   # published example
@@ -161,22 +161,10 @@ def _line(name, kind, due, from_bank=0, status="Open", account="ACC-1",
 class _WithFakeFrappe(unittest.TestCase):
 
     def load(self, tables):
-        self.saved = {k: sys.modules.get(k) for k in
-                      ("frappe", "frappe.utils",
-                       "kefiya.utils.planned_payment")}
         fake, utils = _fake_frappe(tables)
-        sys.modules["frappe"] = fake
-        sys.modules["frappe.utils"] = utils
-        sys.modules.pop("kefiya.utils.planned_payment", None)
         self.fake = fake
-        return importlib.import_module("kefiya.utils.planned_payment")
-
-    def tearDown(self):
-        for key, module in getattr(self, "saved", {}).items():
-            if module is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = module
+        return load_against(self, "kefiya.utils.planned_payment",
+                            {"frappe": fake, "frappe.utils": utils})
 
 
 class TestTheLadderWrites(_WithFakeFrappe):

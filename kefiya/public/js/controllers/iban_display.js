@@ -7,7 +7,7 @@
 // checks that against a letter from the bank; the eye slides off it, and a
 // transposed digit pays a stranger. Printed in fours it becomes checkable:
 //
-//     DE27 6725 0020 0009 3553 67
+//     DE89 9999 9999 0001 1111 11
 //
 // That is how banks print it, how the letter shows it, and how the person
 // comparing the two needs it. It is a display rule only -- what gets STORED

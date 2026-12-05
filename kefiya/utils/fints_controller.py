@@ -11,6 +11,7 @@ import mt940
 
 from dateutil.relativedelta import relativedelta
 from fints.client import FinTS3PinTanClient, FinTSClientMode, NeedTANResponse, NeedRetryResponse
+from fints.exceptions import FinTSSCARequiredError
 
 from frappe import _
 from frappe.utils import now_datetime, cint, time_diff_in_hours
@@ -1596,10 +1597,21 @@ class FinTSController(TanSession):
         # 02.12.2026 a Consorsbank fetch failed three times with python-fints'
         # "could not fetch BPD", which the library writes for EVERY 9010, and
         # the log held neither what was sent nor what the bank had said.
+        #
+        # A 9075 raises instead of asking (python-fints does that outside the
+        # bootstrap). It is the bank asking for strong authentication, not a
+        # failure, so it is said as one and not logged: inside the `with`,
+        # because what leaves it as FetchFailed is let through unrecorded.
+        # It ended in "Error parsing transactions" before (the original's
+        # #45 says the same thing for both controllers).
         with log_bank_traffic_on_error(
                 self.fints_connection,
                 _("Kefiya: Could not fetch transactions")):
-            response = self._get_transactions_raw(account, start_date, end_date)
+            try:
+                response = self._get_transactions_raw(
+                    account, start_date, end_date)
+            except FinTSSCARequiredError:
+                throw_fetch_tan_required()
 
         if not isinstance(response, NeedTANResponse):
             return response
@@ -1766,7 +1778,13 @@ class FinTSController(TanSession):
         from kefiya.utils.mt940_compat import ensure_the_purpose_keeps_its_spaces
         ensure_the_purpose_keeps_its_spaces()
 
-        with self.client_session():
+        # Trusted: the bank may want a TAN for the dialog itself, before the
+        # statement request. With the accounts saved on the login, the login
+        # opens no dialog of its own any more, so this is often the first one
+        # of the run -- and an unanswered TAN at its start left the statement
+        # request to go out on a dialog the bank had not let through (the
+        # original's #20).
+        with self.trusted_client_context():
             account = self._require_fints_account()
             return json.loads(
                 json.dumps(
@@ -3006,8 +3024,8 @@ class FinTSController(TanSession):
                 "payments": new_bank_transactions,
                 # "assignment": auto_assignment
             }
-        except (FetchFailed, TanInteractionRequired):
-            # A clear message for the user, or the TAN prompt is on its way; don't wrap it
+        except FetchFailed:
+            # A clear message for the user already; don't wrap it
             raise
         except TanInteractionRequired:
             # Not a parsing error: the bank wants the session authenticated

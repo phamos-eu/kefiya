@@ -193,11 +193,13 @@ def legacy(date, amount, name, posting_text, purpose):
         date, amount, name, posting_text, purpose))
 
 
-#: How many hashes a booking can be filed under: the current one and the one
-#: the old importers wrote. Asserted rather than described, because the whole
-#: promise of this module -- that a fix does not re-import the history -- is
-#: the claim that this list is complete.
-FORMS = 2
+#: How many hashes a booking can be filed under: the current one, the one the
+#: old importers wrote, and -- where there is an IBAN -- the one they wrote
+#: under mt-940 5.x, which glued the IBAN to the front of the name (the
+#: original's #48). Asserted rather than described, because the whole promise
+#: of this module -- that a fix does not re-import the history -- is the claim
+#: that this list is complete.
+FORMS = 3
 
 
 def known_forms(bank_account, date, amount, iban, name, posting_text,
@@ -206,12 +208,19 @@ def known_forms(bank_account, date, amount, iban, name, posting_text,
 
     New first, because that is the one that will match from now on.
 
-    :return: FORMS hex digests
+    The mt-940 5.x form only where there is an IBAN: without one it is the
+    old form again, and a list that repeats a hash promises more than it holds.
+
+    :return: FORMS hex digests, or FORMS - 1 without an IBAN
     """
-    return [
+    forms = [
         canonical(bank_account, date, amount, iban, name, purpose),
         legacy(date, amount, name, posting_text, purpose),
     ]
+    if iban:
+        forms.append(legacy(date, amount, iban + (name or ""), posting_text,
+                            purpose))
+    return forms
 
 
 def _hash(parts):

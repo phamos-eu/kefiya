@@ -47,6 +47,10 @@ from kefiya.utils.statement_import.presets import (  # noqa: F401 - imported fro
 )
 from kefiya.utils.statement_import.transform import parse_german_amount, transform
 
+#: The built-in mappings for which this app has a profile of its own, made for
+#: the same export. Those profiles read it; the mapping is for the rest.
+OWN_PROFILE_FOR = {DKB_GIRO: "dkb_giro", DKB_VISA: "dkb_visa"}
+
 PREVIEW_SAMPLE_ROWS = 15
 PREVIEW_MAX_ROWS = 500
 IMPORT_LOG_LIMIT = 2000
@@ -110,7 +114,7 @@ class KefiyaBankStatementImport(Document):
 			return f.read()
 
 	@frappe.whitelist()
-	def plan_import(self, file_url, bank_account=None):
+	def plan_import(self, file_url: str, bank_account: str | None = None):
 		"""Report what an import would do, without writing anything.
 
 		A bulk insert of bookings is the kind of write that should be looked
@@ -127,7 +131,8 @@ class KefiyaBankStatementImport(Document):
 		return statement_import.without_entries(summary)
 
 	@frappe.whitelist()
-	def get_preview(self, mapping=None, template=None, import_as=None):
+	def get_preview(self, mapping: str | dict | None = None, template: str | None = None,
+					import_as: str | None = None):
 		"""Show what an import with this mapping would do; nothing is written.
 
 		Without a mapping, the given template is used, else the one that fits the file,
@@ -193,8 +198,11 @@ class KefiyaBankStatementImport(Document):
 		return preview
 
 	@frappe.whitelist(methods=["POST"])
-	def start_import(self, file_url=None, bank_account=None, company=None, mapping=None, template=None,
-					 import_as=None, counter_account=None, fee_account=None, row_accounts=None):
+	def start_import(self, file_url: str | None = None, bank_account: str | None = None,
+					 company: str | None = None, mapping: str | dict | None = None,
+					 template: str | None = None, import_as: str | None = None,
+					 counter_account: str | None = None, fee_account: str | None = None,
+					 row_accounts: str | dict | None = None):
 		"""Import this doc's file into this doc's bank account.
 
 		Two ways, one entry point:
@@ -208,6 +216,25 @@ class KefiyaBankStatementImport(Document):
 		against the doc, so a caller cannot import another file or into another
 		account (taken over from the original, #61).
 		"""
+		self.check_start(file_url, bank_account, company)
+		if mapping or template or (import_as and import_as != importer.BANK_TRANSACTION) or self.only_a_preset_reads_it():
+			return self.start_mapped_import(mapping, template, import_as, counter_account, fee_account, row_accounts)
+		return self.start_profile_import()
+
+	def only_a_preset_reads_it(self):
+		"""A file the original's built-in mappings recognise by its header, and
+		no profile of ours is made for: a PayPal export.
+
+		Our generic sepa_csv profile does take a PayPal export -- and reads none
+		of its rows. Where we have a profile made for the format (the two DKB
+		exports), that profile stays in charge.
+		"""
+		rawdata = self.read_file()
+		preset = find_header(rawdata)[0]
+		return bool(preset) and statement_import.format_of(rawdata) != OWN_PROFILE_FOR.get(preset)
+
+	def check_start(self, file_url, bank_account, company):
+		"""Throw unless this import may start: for both ways, before they part."""
 		# frm.call sends the whole form, and run_doc_method builds this doc from it, so its
 		# file, bank account and company are the client's. Only the saved values count.
 		self.reload()
@@ -217,26 +244,15 @@ class KefiyaBankStatementImport(Document):
 				frappe.throw(_('{0} does not match this import.').format(_(self.meta.get_label(fieldname))))
 		if self.status in ('Queued', 'In Progress') and is_job_enqueued(self.job_id()):
 			frappe.throw(_('This import is running already.'))
-
-		mapped = mapping or template or (import_as and import_as != importer.BANK_TRANSACTION)
-		if not mapped:
-			return self.start_profile_import()
-
+		# A file read by its format is no reason to import into another company's bank
+		# account; the check used to sit on the mapped way only.
 		if frappe.db.get_value('Bank Account', self.bank_account, 'company') != self.company:
 			frappe.throw(_('Bank Account {0} does not belong to company {1}.').format(self.bank_account, self.company))
 
+	def start_mapped_import(self, mapping, template, import_as, counter_account, fee_account, row_accounts):
+		"""The wizard's way: a column mapping, checked here and run in the background."""
 		rawdata = self.read_file()
-		if not mapping and template:
-			candidate = statement_templates.get_candidate(template)
-			if not candidate:
-				frappe.throw(_('Template {0} not found.').format(template))
-			mapping = (statement_templates.suggest(rawdata, [candidate]) or candidate)['mapping']
-		elif not mapping:
-			statement_format, header_index = find_header(rawdata)
-			if not statement_format:
-				frappe.throw(_('Choose a column mapping for this file.'))
-			mapping = dict(PRESETS[statement_format], header_row=header_index)
-			template = statement_templates.BUILTIN_PREFIX + statement_format
+		mapping, template = self.resolve_mapping(rawdata, mapping, template)
 		settings = self.check_import(rawdata, mapping, import_as, counter_account, fee_account, row_accounts)
 		settings.update({
 			'template': template,
@@ -261,6 +277,25 @@ class KefiyaBankStatementImport(Document):
 			docname=self.name,
 		)
 
+	@staticmethod
+	def resolve_mapping(rawdata, mapping, template):
+		"""The mapping to import with, and the template it came from.
+
+		Given as is; else the template's, fitted to this file; else the built-in
+		one for a DKB or PayPal export recognised by its header.
+		"""
+		if mapping:
+			return mapping, template
+		if template:
+			candidate = statement_templates.get_candidate(template)
+			if not candidate:
+				frappe.throw(_('Template {0} not found.').format(template))
+			return (statement_templates.suggest(rawdata, [candidate]) or candidate)['mapping'], template
+		statement_format, header_index = find_header(rawdata)
+		if not statement_format:
+			frappe.throw(_('Choose a column mapping for this file.'))
+		return (dict(PRESETS[statement_format], header_row=header_index),
+				statement_templates.BUILTIN_PREFIX + statement_format)
 
 	def start_profile_import(self):
 		"""Book the file by the format it was recognised as (camt.053, MT940,
@@ -453,7 +488,7 @@ class KefiyaBankStatementImport(Document):
 		self.publish_status()
 
 	@frappe.whitelist()
-	def plan_rebuild(self, file_url, bank_account=None):
+	def plan_rebuild(self, file_url: str, bank_account: str | None = None):
 		"""What rebuilding the account from this statement would do.
 
 		Not an import: an import adds what is missing and keeps what is
@@ -466,7 +501,7 @@ class KefiyaBankStatementImport(Document):
 		return auszug_einlesen.plan(file_url, bank_account or self.bank_account)
 
 	@frappe.whitelist()
-	def start_rebuild(self, file_url, bank_account=None):
+	def start_rebuild(self, file_url: str, bank_account: str | None = None):
 		frappe.has_permission(
 			"Kefiya Bank Statement Import", ptype="write", doc=self, throw=True)
 		return auszug_einlesen.start(
@@ -612,7 +647,8 @@ def import_log_row(entry) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def save_import_template(template_name, mapping, header_columns=None):
+def save_import_template(template_name: str, mapping: str | dict,
+						 header_columns: str | list | None = None):
 	"""Save a column mapping as a template, or update the template of this name."""
 	if isinstance(header_columns, str):
 		header_columns = json.loads(header_columns)

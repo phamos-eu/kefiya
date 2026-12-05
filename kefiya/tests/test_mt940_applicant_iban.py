@@ -103,13 +103,16 @@ class TestImportSkipsMt940v5Duplicates(FrappeTestCase):
             "purpose": "Steuer",
         }
         # The id it got when mt-940 5.x glued the IBAN to the name
-        make_bank_transaction(
+        existing = make_bank_transaction(
             bank_party_name=IBAN + NAME,
             reference_number=make_transaction_id(
                 "2026-10-01", 250.0, IBAN + NAME, "SEPA-BASIS-LASTSCHRIFT", "Steuer"
             ),
         )
-        importer = ImportBankTransaction(frappe._dict(), MagicMock())
+        # In this fork duplicates are counted per account: the same booking
+        # on another account is another booking.
+        importer = ImportBankTransaction(
+            frappe._dict(bank_account=existing.bank_account), MagicMock())
         with patch("frappe.get_doc") as get_doc, patch("frappe.log_error") as log_error:
             importer.old_kefiya_import([transaction])
         # old_kefiya_import swallows errors, so check none was logged either

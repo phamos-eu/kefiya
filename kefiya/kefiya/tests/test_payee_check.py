@@ -116,7 +116,7 @@ class TestTheVerdictSeparatesTheFourCases(unittest.TestCase):
 
     def test_a_written_iban_matches_a_spaced_one(self):
         self.assertEqual(
-            payee_check.verdict_for("X", "DE27 6725 0020 0009 3553 67",
+            payee_check.verdict_for("X", "DE89 9999 9999 0001 1111 11",
                                     history=[], other=[{"iban": self.IBAN}]),
             payee_check.VERDICT_NEW,
             "The IBAN being checked must not count as another one merely "
@@ -208,8 +208,15 @@ class TestTheThreeReadersEachSeeIt(unittest.TestCase):
         self.assertIn("kefiya.payee_check(who, iban)", dialog)
         self.assertIn("dialog.fields_dict.recipient_iban.df.onchange"
                       " = checkPayee", dialog)
-        self.assertIn("dialog.fields_dict.recipient_name.df.onchange"
-                      " = checkPayee", dialog)
+        # The name no longer calls it directly: a known payee first gets
+        # their IBANs offered, and filling the IBAN runs checkPayee through
+        # that field's own handler. Only when nothing was filled does the
+        # name ask itself -- either way the name is checked once.
+        on_name = dialog.split(
+            "dialog.fields_dict.recipient_name.df.onchange = function")[1]
+        on_name = on_name.split("};")[0]
+        self.assertIn("checkPayee()", on_name)
+        self.assertIn("offerTheirIbans(", on_name)
 
     def test_in_the_confirmation_before_sending(self):
         form = _read(*FORM)

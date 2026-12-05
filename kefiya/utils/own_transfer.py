@@ -40,7 +40,7 @@ def _iban_of(bank_account):
 
 
 @frappe.whitelist()
-def own_accounts(kefiya_login=None, company=None):
+def own_accounts(kefiya_login: str | None = None, company: str | None = None):
     """The company's own accounts, minus the one being paid from.
 
     The paying account is left out on purpose: a transfer from an account to
@@ -65,9 +65,11 @@ def own_accounts(kefiya_login=None, company=None):
     if company:
         filters["company"] = company
 
-    # get_all applies read permissions and User Permissions, so a user only
-    # ever sees the accounts they are allowed to see anyway.
-    rows = frappe.get_all(
+    # get_list applies read permissions and User Permissions, so a user only
+    # ever sees the accounts they are allowed to see anyway. (It said get_all
+    # here, with this same comment -- but get_all skips the permissions, and
+    # any logged-in user could list every company account with its IBAN.)
+    rows = frappe.get_list(
         "Bank Account", filters=filters,
         fields=["name", "account_name", "bank", "iban", "company"],
         order_by="company, account_name", limit_page_length=0)
@@ -90,7 +92,8 @@ def own_accounts(kefiya_login=None, company=None):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def own_account_query(doctype, txt, searchfield, start, page_len, filters):
+def own_account_query(doctype: str, txt: str, searchfield: str, start: int,
+                      page_len: int, filters: dict | None):
     """Link-field query behind the Own Account picker.
 
     Same list as own_accounts(), in the shape a Link field wants. The search

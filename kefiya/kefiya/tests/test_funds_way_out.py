@@ -9,11 +9,11 @@ because what matters about them is what they refuse.
 """
 
 import datetime
-import importlib
 import os
-import sys
 import types
 import unittest
+
+from kefiya.kefiya.tests.module_isolation import import_fresh
 
 TODAY = datetime.date(2026, 11, 1)   # a Sunday
 
@@ -22,16 +22,9 @@ def _load():
     fake = types.ModuleType("frappe")
     fake._ = lambda s: s
     fake.whitelist = lambda *a, **k: (lambda f: f)
-    saved = sys.modules.get("frappe")
-    sys.modules["frappe"] = fake
-    try:
-        import kefiya.utils.funds_way_out as mod
-        return importlib.reload(mod)
-    finally:
-        if saved is None:
-            sys.modules.pop("frappe", None)
-        else:
-            sys.modules["frappe"] = saved
+    # A module of its own: reloading the shared one would leave the stand-in
+    # in it for every later test of the same process (see module_isolation).
+    return import_fresh("kefiya.utils.funds_way_out", {"frappe": fake})
 
 
 fw = _load()

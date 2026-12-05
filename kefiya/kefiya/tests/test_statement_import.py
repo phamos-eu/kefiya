@@ -219,7 +219,9 @@ class TestADuplicateIsNotOnlyAKnownReference(unittest.TestCase):
         source = inspect.getsource(persist.book_entries)
         self.assertIn('"reference_number": reference', source,
                       "The reference recognises what this app wrote.")
-        self.assertIn("budget.get(token)", source,
+        # Through the booking budget, which also allows a few days between
+        # the booking day and the value date (booking_budget).
+        self.assertIn("booking_budget.consume(budget, tag, cent)", source,
                       "The content check recognises what the bank delivered.")
 
     def test_the_single_question_covers_reference_and_content(self):
@@ -381,10 +383,12 @@ class TestTheEndpointsGuardThemselves(unittest.TestCase):
         """Five construction sites disagreed about status, party and
         docstatus, so the same booking came out differently shaped depending
         on which path created it."""
-        import inspect
         import os
+        # The repository root, counted from this test rather than from the
+        # module: statement_import became a package (statement_import/
+        # __init__.py), one level deeper than the module it was.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(inspect.getsourcefile(persist)))))
+            os.path.dirname(os.path.abspath(__file__)))))
         sites = []
         for folder, _dirs, files in os.walk(root):
             if "tests" in folder or "legacy" in folder:
@@ -575,14 +579,7 @@ class TestTwoRealBookingsOfOneDayAndAmountBothArrive(unittest.TestCase):
         result, _ = self._run(entries)
         self.assertEqual(result["would_create"], 2)
 
-    def test_the_window_read_is_the_one_the_file_covers(self):
-        """An account with ten years of history is not loaded to import two
-        months of it."""
-        import inspect
-        source = inspect.getsource(persist._existing_budget)
-        self.assertIn('"date": ["between", [min(days), max(days)]]', source)
-
-
+    # The window itself is run, not read: test_statement_import_runs.
 class TestTheBanksOwnFormatIsRead(unittest.TestCase):
     """MT940 was reported as an unknown layout while its parser sat one module
     away, reading every FinTS fetch.
@@ -675,12 +672,8 @@ class TestOneRoutingForBothReaders(unittest.TestCase):
     """The account routing is the part that went wrong once already. A second
     copy of it for a second file format is how that comes back."""
 
-    def test_both_readers_end_in_the_same_function(self):
-        import inspect
-        source = inspect.getsource(persist.read_entries)
-        self.assertEqual(source.count("_address_entries("), 2)
-        self.assertIn("formats.looks_like_mt940(text)", source)
-
+    # Which file goes to which reader is run, not read:
+    # test_statement_import_runs.
     def test_the_routing_prefers_what_the_file_says(self):
         import inspect
         source = inspect.getsource(persist._address_entries)

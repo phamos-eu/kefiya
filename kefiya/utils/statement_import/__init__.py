@@ -446,6 +446,20 @@ def _bank_account_for_iban(iban):
     return None
 
 
+def format_of(raw):
+    """Which of this app's readers takes these bytes, or None.
+
+    camt053, mt940 or the name of a CSV profile -- decided the way
+    read_entries decides it, from the bytes alone, without a database.
+    """
+    if camt_statement.looks_like_camt(raw):
+        return "camt053"
+    text = decode(raw)
+    if formats.looks_like_mt940(text):
+        return "mt940"
+    return formats.read_rows(text)[0]
+
+
 def read_entries(file_url, bank_account=None):
     """Every readable entry of a file, each addressed to its Bank Account.
 

@@ -214,10 +214,22 @@ class TestScheduledDebitNormalizer(unittest.TestCase):
         self.assertEqual(out["skipped"], 2)
         self.assertEqual(len(out["items"]), 2)
         first = out["items"][0]
-        # amount is always stored positive; direction defaults to Outgoing
+        # amount is always stored positive. Without a kind the item is what
+        # HKDBS reads -- a dated direct debit the account COLLECTS -- so it
+        # brings money in (filed as an outgoing standing order before #106).
         self.assertEqual(first["amount"], 750.0)
-        self.assertEqual(first["direction"], "Outgoing")
+        self.assertEqual(first["direction"], "Incoming")
+        self.assertEqual(first["payment_kind"], "Scheduled Debit")
         self.assertEqual(first["counterparty_name"], "Landlord GmbH")
+
+    def test_an_order_the_bank_holds_pays_out(self):
+        from kefiya.utils.planned_payment import normalize_scheduled_debits
+
+        out = normalize_scheduled_debits([{
+            "execution_date": "2999-01-15", "amount": 750.0,
+            "payment_kind": "Scheduled Transfer",
+        }])
+        self.assertEqual(out["items"][0]["direction"], "Outgoing")
 
     def test_empty_input_is_safe(self):
         from kefiya.utils.planned_payment import normalize_scheduled_debits

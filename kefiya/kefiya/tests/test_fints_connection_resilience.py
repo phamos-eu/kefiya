@@ -100,8 +100,10 @@ class TestConnectionTimeout(unittest.TestCase):
         source = inspect.getsource(
             FinTSController._FinTSController__init_fints_connection)
         self.assertIn("_apply_connection_timeout", source)
+        # The client is built as client_class(...): the payee-aware class
+        # where python-fints allows it, FinTS3PinTanClient otherwise.
         self.assertLess(
-            source.index("FinTS3PinTanClient("),
+            source.index("client_class("),
             source.index("_apply_connection_timeout"),
             "The timeout goes on after the client exists and before the "
             "first message leaves.",
@@ -170,11 +172,18 @@ class TestPausedDialogsSurvive(unittest.TestCase):
 
 
 class TestParkedChallengeIsCommitted(unittest.TestCase):
-    def _source(self):
-        return inspect.getsource(FinTSController.ask_for_tan)
+    """Park, commit, then prompt -- in that order.
+
+    Since the TAN path moved to fints_tan_session, ask_for_tan delegates:
+    _park_tan_challenge writes and commits, _publish_tan_prompt asks. The
+    order is read across the three, as it runs.
+    """
+
+    def _source(self, name="ask_for_tan"):
+        return inspect.getsource(getattr(FinTSController, name))
 
     def test_the_challenge_is_committed(self):
-        source = self._source()
+        source = self._source("_park_tan_challenge")
         self.assertIn(
             "frappe.db.commit()", source,
             "A parked challenge that is only written to the transaction is "
@@ -183,7 +192,7 @@ class TestParkedChallengeIsCommitted(unittest.TestCase):
         )
 
     def test_it_is_written_before_it_is_committed(self):
-        source = self._source()
+        source = self._source("_park_tan_challenge")
         self.assertLess(
             source.index("_persist_fints_state(response)"),
             source.index("frappe.db.commit()"),
@@ -195,18 +204,23 @@ class TestParkedChallengeIsCommitted(unittest.TestCase):
         uncommitted transaction."""
         source = self._source()
         self.assertLess(
-            source.index("frappe.db.commit()"),
-            source.index("request_mfa_confirmation"),
+            source.index("self._park_tan_challenge(response)"),
+            source.index("self._publish_tan_prompt("),
         )
+        self.assertIn("request_mfa_confirmation",
+                      self._source("_publish_tan_prompt"))
 
     def test_a_failing_commit_does_not_swallow_the_prompt(self):
-        source = self._source()
+        source = self._source("_park_tan_challenge")
         self.assertIn("except Exception:", source)
         self.assertIn(
             "frappe.log_error", source,
             "If the commit fails the user still has to be told what the bank "
             "is waiting for.",
         )
+        # ... and told anyway: a failed park does not return early.
+        ask = self._source()
+        self.assertNotIn("return False", ask)
 
 
 if __name__ == "__main__":
