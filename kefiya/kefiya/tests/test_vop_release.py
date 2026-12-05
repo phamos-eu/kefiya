@@ -41,9 +41,13 @@ class TestVopRelease(unittest.TestCase):
 
     def test_mismatch_is_parked_not_discarded(self):
         """Without persisting the challenge the transfer is a dead end."""
+        # The send hands the payee check to _confirm_or_park_vop, which
+        # parks what it cannot confirm and returns the parked answer.
         source = inspect.getsource(FinTSController.submit_sepa_transfer)
+        self.assertIn("self._confirm_or_park_vop(", source)
+        park = inspect.getsource(FinTSController._confirm_or_park_vop)
         self.assertIn(
-            "_persist_vop_state", source,
+            "self._persist_vop_state(", park,
             "A VoP mismatch must be parked so a reviewer can release it; "
             "discarding it forces the whole transfer to be restarted.",
         )

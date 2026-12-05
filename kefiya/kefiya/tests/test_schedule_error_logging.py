@@ -88,7 +88,9 @@ class TestScheduleErrorLogging(unittest.TestCase):
         app_root = Path(inspect.getfile(kefiya_schedule)).parents[3]
         offenders = []
         for path in app_root.rglob("*.py"):
-            if path.name == Path(__file__).name:
+            # The tests quote _("...") as text they look for, and describe
+            # it in docstrings; only the app's own modules call it.
+            if "tests" in path.parts:
                 continue
             for number, line in enumerate(
                 path.read_text(encoding="utf-8").splitlines(), start=1
@@ -219,7 +221,9 @@ class TestTranslationHelperIsImported(unittest.TestCase):
         offenders = []
 
         for path in sorted(app_root.rglob("*.py")):
-            if path.name == Path(__file__).name:
+            # The tests quote _("...") as text they look for, and describe
+            # it in docstrings; only the app's own modules call it.
+            if "tests" in path.parts:
                 continue
             text = path.read_text(encoding="utf-8")
             body = "\n".join(

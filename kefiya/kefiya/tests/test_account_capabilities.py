@@ -228,7 +228,8 @@ class TestItIsReadAtEveryFetch(unittest.TestCase):
 
         from kefiya.utils import client
 
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("refresh_account_capabilities", source)
 
     def test_it_is_best_effort_like_the_other_extras(self):
@@ -237,7 +238,8 @@ class TestItIsReadAtEveryFetch(unittest.TestCase):
 
         from kefiya.utils import client
 
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         block = source.split("refresh_account_capabilities")[-1]
         self.assertIn("_optional_fetch", block)
 

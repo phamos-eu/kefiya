@@ -170,7 +170,10 @@ class TestOutbox(unittest.TestCase):
 
     def test_batch_marks_all_or_none_as_sent(self):
         """Leaving part of an accepted batch unsent invites paying it twice."""
-        source = inspect.getsource(client.send_transfer_outbox)
+        # One helper marks every send path's documents, the outbox's too.
+        self.assertIn("_mark_sent(docs, result, scheduled)",
+                      inspect.getsource(client.send_transfer_outbox))
+        source = inspect.getsource(client._mark_sent)
         self.assertIn("for doc in docs:", source)
         self.assertIn(
             '"Scheduled at Bank" if scheduled else "Sent"', source,
@@ -253,8 +256,14 @@ class TestADecoupledReleaseOnTheTransferPath(unittest.TestCase):
 
         source = inspect.getsource(self._controller())
         self.assertEqual(source.count("response, pending = self._settle_tan(response)"), 3)
-        self.assertEqual(source.count('"status": "tan_required"'), 1,
-                         "The result is built in one place, not at each site.")
+        # Built in _settle_tan, which moved to fints_tan_session with the
+        # rest of the TAN path; the controller builds none of its own.
+        from kefiya.utils import fints_tan_session
+        self.assertEqual(source.count('"status": "tan_required"'), 0)
+        self.assertEqual(
+            inspect.getsource(fints_tan_session.TanSession._settle_tan)
+            .count('"status": "tan_required"'), 1,
+            "The result is built in one place, not at each site.")
 
     def test_it_answers_a_pair_like_the_payee_check_does(self):
         """The same shape _confirm_or_park_vop uses for the same kind of
@@ -264,20 +273,30 @@ class TestADecoupledReleaseOnTheTransferPath(unittest.TestCase):
 
         body = inspect.getsource(self._controller()._settle_tan)
         self.assertIn("return response, None", body)
-        self.assertIn("return released, None", body)
         self.assertIn("return None, {", body)
 
-    def test_a_decoupled_challenge_is_waited_out_before_it_is_parked(self):
+    def test_a_decoupled_challenge_is_parked_before_the_prompt(self):
+        """Park, then ask -- and no waiting on this path.
+
+        It used to wait for the release first. Measured on a transfer: the
+        first status query on the dialog that had just sent the order came
+        back 9010, the parking then went down with the broken dialog, and the
+        release in the app had nothing left to unlock. The release is
+        answered in a later request (resolve_tan_interaction); see
+        TanSession._settle_tan.
+        """
         import inspect
 
         body = inspect.getsource(self._controller()._settle_tan)
         self.assertIn("self._publish_tan_prompt(response, decoupled=True)", body)
-        self.assertLess(body.index("self._await_release(response)"),
-                        body.index("self._park_tan_challenge(response)"))
+        self.assertLess(body.index("self._park_tan_challenge(response)"),
+                        body.index("self._publish_tan_prompt(response, decoupled=True)"))
+        self.assertNotIn("self._await_release(", body)
 
     def test_an_ordinary_tan_is_left_alone(self):
-        """Only a decoupled challenge is waited out; a typed TAN is answered
-        by a person in a later request, as it always was."""
+        """Only a decoupled challenge is announced as a release in the app; a
+        typed TAN is asked for, and answered by a person in a later request,
+        as it always was."""
         import inspect
 
         body = inspect.getsource(self._controller()._settle_tan)
@@ -402,10 +421,12 @@ class TestEveryMoneyPathAsksTheBank(unittest.TestCase):
             # matching that would compare against prose rather than code --
             # the assertion would then pass with the call in the wrong place.
             code = body[body.index('"""', body.index('"""') + 3) + 3:]
-            self.assertIn('{"status": "submitted"}', code, name)
+            # {"status": "submitted"} or, for a transfer that also reports
+            # what the bank said, {"status": "submitted", "bank_said": ...}.
+            self.assertIn('{"status": "submitted"', code, name)
             self.assertIn("self._refuse_a_refused_order(response)", code, name)
             self.assertLess(code.index("self._refuse_a_refused_order(response)"),
-                            code.index('{"status": "submitted"}'), name)
+                            code.index('{"status": "submitted"'), name)
 
     def test_the_question_is_asked_in_one_place(self):
         """It was written out inline in submit_sepa_transfer -- log, throw,

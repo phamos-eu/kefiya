@@ -120,14 +120,16 @@ class TestTheLogTellsThemApart(unittest.TestCase):
         """A bank that does not offer HKCDB must not fail the whole run."""
         from kefiya.utils import client
 
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn('"standing_orders", "standing_orders"', source)
 
     def test_the_orders_reach_the_forecast(self):
         """Read and counted is not enough -- the forecast stayed empty."""
         from kefiya.utils import client
 
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("bank_held_orders.items_from(rows,", source)
         self.assertIn("payment_kinds=(bank_held_orders.KIND,)", source)
 

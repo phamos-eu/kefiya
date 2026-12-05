@@ -40,19 +40,32 @@ class TestUnsupportedSegmentsAreNotErrors(unittest.TestCase):
 
     def test_every_optional_fetch_uses_the_helper(self):
         """No retrieval may keep its own except/log_error block."""
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertNotIn(
             "Kefiya fetch_all:", source,
             "Direct log_error titles in fetch_all mean a retrieval bypasses "
             "_optional_fetch and will keep spamming the Error Log.",
         )
-        self.assertEqual(
-            source.count("_optional_fetch("), 9,
-            "All nine optional retrievals (balance, pending entries, "
-            "holdings, forecast, standing orders, statements, credit card, "
-            "transfer limit, account capabilities) must route through the "
-            "helper.",
-        )
+        # The rule rather than a count: every retrieval that writes into the
+        # summary goes through the helper. A count (nine, then twelve) went
+        # stale with each retrieval added and said nothing about the new one.
+        # Two writes are no retrieval: the balance masked for a reader who
+        # may not see it, and the pending entries left out at night.
+        import re
+
+        extras = inspect.getsource(client.fetch_extras)
+        writes = re.findall(r'summary\["(\w+)"\] = (\S+)', extras)
+        not_through = sorted(
+            key for key, value in writes
+            if not value.startswith("_optional_fetch(")
+            and (key, value) not in (("balance", "{"), ("pending", "None")))
+        self.assertEqual(not_through, [],
+                         "A retrieval writes into the summary without "
+                         "_optional_fetch.")
+        self.assertGreaterEqual(
+            len([1 for _k, v in writes if v.startswith("_optional_fetch(")]),
+            12)
 
 
 class TestFailureReasonsReachTheUser(unittest.TestCase):
@@ -118,10 +131,12 @@ class TestMidFetchTanRequest(unittest.TestCase):
             "The challenge has to be ruled out BEFORE the result is indexed; "
             "indexing it first is exactly what killed the challenge.",
         )
+        # The result is no longer indexed here; its first use is handing it
+        # to _keep_pending_from, and the check has to come before that.
         self.assertLess(
             raw.index("isinstance(result, NeedRetryResponse)"),
-            raw.index("result[0]"),
-            "Order matters: the check must come before the first subscript.",
+            raw.index("self._keep_pending_from(result)"),
+            "Order matters: the check must come before the result is used.",
         )
 
     def test_library_drift_falls_back_to_the_public_call(self):
@@ -155,11 +170,12 @@ class TestMidFetchTanRequest(unittest.TestCase):
             "The decoupled branch must ask for the release in the app.",
         )
         self.assertIn(
-            "Enter the TAN", source,
+            "Enter it in the window.", source,
             "The non-decoupled branch must still ask for the TAN itself.",
         )
         self.assertLess(
-            source.index("if decoupled:"), source.index("Enter the TAN"),
+            source.index("if decoupled:"),
+            source.index("Enter it in the window."),
             "The decoupled case has to be decided before the TAN wording.",
         )
 
@@ -191,7 +207,8 @@ class TestTanRequestReachesTheCaller(unittest.TestCase):
         )
 
     def test_fetch_all_returns_instead_of_failing(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn('summary["tan_required"] = True', source)
         self.assertIn(
             "return summary", source,
@@ -200,7 +217,8 @@ class TestTanRequestReachesTheCaller(unittest.TestCase):
         )
 
     def test_the_empty_import_is_cleaned_up(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn(
             "frappe.delete_doc", source,
             "Nothing was fetched into that draft, and the rollback that used "
@@ -241,7 +259,8 @@ class TestSkipFetch(unittest.TestCase):
         )
 
     def test_fetch_all_refuses_marked_logins(self):
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         self.assertIn("skip_fetch", source)
         self.assertIn(
             '"skipped"', source,
@@ -250,7 +269,8 @@ class TestSkipFetch(unittest.TestCase):
 
     def test_skip_is_checked_before_any_bank_contact(self):
         """Skipping after contacting the bank would defeat the purpose."""
-        source = inspect.getsource(client.fetch_all)
+        source = (inspect.getsource(client.fetch_all)
+                  + inspect.getsource(client.fetch_extras))
         skip_at = source.index("skip_fetch")
         import_at = source.index("import_fints_transactions")
         self.assertLess(

@@ -202,9 +202,14 @@ class TestSchedulerFrequencyGate(unittest.TestCase):
 
         from kefiya.kefiya.doctype.kefiya_schedule import kefiya_schedule
 
+        # Both ways out -- a failure and a TAN request -- go through
+        # _recover_from_login, which records the attempt for either.
+        for path in (kefiya_schedule._recover_from_failed_login,
+                     kefiya_schedule._recover_from_tan_wanted):
+            self.assertIn("_recover_from_login(", inspect.getsource(path))
         self.assertIn(
-            "_record_fetch_attempt", inspect.getsource(
-                kefiya_schedule._recover_from_failed_login),
+            "_record_fetch_attempt(login_name)", inspect.getsource(
+                kefiya_schedule._recover_from_login),
             "Without this the failure path leaves no trace and the gate stays "
             "open.",
         )

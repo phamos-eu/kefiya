@@ -69,8 +69,20 @@ class TestTheDatedTransferIsSentProperly(unittest.TestCase):
                       "The comment has to say where the date actually is.")
 
     def test_the_order_id_is_read(self):
+        """Read where the order is answered: the resume point the send hands
+        to the library, _continue_scheduled_transfer in fints_vop_client --
+        which is also what runs after a release (test_resume_point)."""
         source = self._source()
-        self.assertIn("read_task_id", source)
+        self.assertIn('"_continue_scheduled_transfer"', source)
+        import os
+
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))), "utils", "fints_vop_client.py")
+        with open(path, encoding="utf-8") as handle:
+            client = handle.read()
+        resume = client.split("def _continue_scheduled_transfer(")[1]
+        resume = resume.split("\n        def ")[0]
+        self.assertIn("read_task_id(response)", resume)
 
     def test_a_collective_order_carries_its_control_sum(self):
         source = self._source()
