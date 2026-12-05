@@ -47,7 +47,7 @@ class TestTheStatementRequestIsRecorded(unittest.TestCase):
             source = handle.read()
         body = source.split("def _get_transactions_checked(")[1].split("\n    def ")[0]
         recorder = body.index('_("Kefiya: Could not fetch transactions")):')
-        call = body.index("response = self._get_transactions_raw(account, start_date, end_date)")
+        call = body.index("response = self._get_transactions_raw(")
         self.assertLess(recorder, call)
         self.assertNotIn("\n\n", body[recorder:call])
 

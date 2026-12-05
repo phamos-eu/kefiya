@@ -171,6 +171,24 @@ class TestTheOldHashesAreStillRecognised(unittest.TestCase):
         self.assertIn(legacy("2026-03-30", 222.39, "EHTW Service GmbH",
                              "UEBERWEISUNG", "RNR 26/0719"), forms)
 
+    def test_the_glued_form_of_mt940_5_is_offered(self):
+        """mt-940 5.x glued the IBAN to the front of the name, so a booking
+        imported then is filed under that hash (the original's #48)."""
+        forms = known_forms(
+            bank_account="Konto", date="2026-10-01", amount=-250.0,
+            iban="DE89370400440532013000", name="Finanzamt",
+            posting_text="SEPA-BASIS-LASTSCHRIFT", purpose="Steuer")
+        self.assertIn(legacy("2026-10-01", -250.0,
+                             "DE89370400440532013000Finanzamt",
+                             "SEPA-BASIS-LASTSCHRIFT", "Steuer"), forms)
+
+    def test_without_an_iban_no_form_repeats(self):
+        forms = known_forms(
+            bank_account="Konto", date="2026-10-01", amount=-250.0,
+            iban=None, name="Finanzamt", posting_text="P", purpose="Z")
+        self.assertEqual(len(forms), len(set(forms)))
+        self.assertEqual(len(forms), FORMS - 1)
+
     def test_the_new_one_is_written(self):
         """First in the list, and that is the one the caller stores."""
         forms = known_forms(

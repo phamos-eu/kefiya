@@ -47,6 +47,10 @@ from kefiya.utils.statement_import.presets import (  # noqa: F401 - imported fro
 )
 from kefiya.utils.statement_import.transform import parse_german_amount, transform
 
+#: The built-in mappings for which this app has a profile of its own, made for
+#: the same export. Those profiles read it; the mapping is for the rest.
+OWN_PROFILE_FOR = {DKB_GIRO: "dkb_giro", DKB_VISA: "dkb_visa"}
+
 PREVIEW_SAMPLE_ROWS = 15
 PREVIEW_MAX_ROWS = 500
 IMPORT_LOG_LIMIT = 2000
@@ -213,9 +217,21 @@ class KefiyaBankStatementImport(Document):
 		account (taken over from the original, #61).
 		"""
 		self.check_start(file_url, bank_account, company)
-		if mapping or template or (import_as and import_as != importer.BANK_TRANSACTION):
+		if mapping or template or (import_as and import_as != importer.BANK_TRANSACTION) or self.only_a_preset_reads_it():
 			return self.start_mapped_import(mapping, template, import_as, counter_account, fee_account, row_accounts)
 		return self.start_profile_import()
+
+	def only_a_preset_reads_it(self):
+		"""A file the original's built-in mappings recognise by its header, and
+		no profile of ours is made for: a PayPal export.
+
+		Our generic sepa_csv profile does take a PayPal export -- and reads none
+		of its rows. Where we have a profile made for the format (the two DKB
+		exports), that profile stays in charge.
+		"""
+		rawdata = self.read_file()
+		preset = find_header(rawdata)[0]
+		return bool(preset) and statement_import.format_of(rawdata) != OWN_PROFILE_FOR.get(preset)
 
 	def check_start(self, file_url, bank_account, company):
 		"""Throw unless this import may start: for both ways, before they part."""

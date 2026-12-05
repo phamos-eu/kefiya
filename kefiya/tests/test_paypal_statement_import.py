@@ -173,7 +173,9 @@ class TestPaypalImport(FrappeTestCase):
     def transactions(self):
         return frappe.get_all(
             "Bank Transaction",
-            filters={"bank_account": self.bank_account, "docstatus": 1},
+            # Drafts, whatever submit_after_success says: in this fork
+            # submitting a booking is an approval, given at the document.
+            filters={"bank_account": self.bank_account, "docstatus": 0},
             fields=["transaction_id", "deposit", "withdrawal", "bank_party_name", "reference_number", "currency"],
         )
 

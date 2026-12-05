@@ -14,6 +14,13 @@ two things leaked:
 
 Both helpers snapshot the WHOLE of sys.modules and put it back exactly: the
 stand-ins go, and so does every module imported while they were in place.
+
+sys.modules is not the only place an import writes to. Importing
+kefiya.utils.statement_import also sets it as an attribute of kefiya.utils,
+and ``from kefiya.utils import statement_import`` reads that attribute first.
+Restoring sys.modules alone left the parent pointing at the copy bound to the
+stand-in -- found when a later test's bookings failed with "module 'frappe'
+has no attribute 'get_doc'". So the parent's attribute is put back as well.
 """
 
 import importlib
@@ -28,14 +35,39 @@ def stand_ins(testcase, replacements):
     testcase.addCleanup(patcher.stop)
 
 
+_MISSING = object()
+
+
+def _parent_attributes(names):
+    """{(parent module, attribute): value} as they stand now."""
+    found = {}
+    for name in names:
+        parent_name, _dot, child = name.rpartition(".")
+        parent = sys.modules.get(parent_name)
+        if parent is not None:
+            found[(parent, child)] = getattr(parent, child, _MISSING)
+    return found
+
+
+def _put_back(attributes):
+    for (parent, child), value in attributes.items():
+        if value is _MISSING:
+            if hasattr(parent, child):
+                delattr(parent, child)
+        else:
+            setattr(parent, child, value)
+
+
 def load_against(testcase, module, replacements, fresh=()):
     """Import `module` anew against `replacements`, for this test only.
 
     :param fresh: further app modules to import anew as well, because
         `module` imports them and they must see the stand-ins too
     """
+    names = (module, *fresh)
+    testcase.addCleanup(_put_back, _parent_attributes(names))
     stand_ins(testcase, replacements)
-    for name in (module, *fresh):
+    for name in names:
         sys.modules.pop(name, None)
     return importlib.import_module(module)
 
@@ -46,6 +78,10 @@ def import_fresh(module, replacements):
     Returns a module object of its own; the one other tests import is left
     untouched.
     """
-    with mock.patch.dict(sys.modules, replacements):
-        sys.modules.pop(module, None)
-        return importlib.import_module(module)
+    attributes = _parent_attributes((module,))
+    try:
+        with mock.patch.dict(sys.modules, replacements):
+            sys.modules.pop(module, None)
+            return importlib.import_module(module)
+    finally:
+        _put_back(attributes)
