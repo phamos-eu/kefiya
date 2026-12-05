@@ -146,6 +146,34 @@ def _line_of(entry):
 _ANSWER_SEGMENTS = ("HIRMG", "HIRMS")
 
 
+def _all_segments(message, depth=0):
+    """Every segment of a message in order, the envelope's content included.
+
+    An HNVSD carries the real message as a segment sequence in its `data`;
+    that sequence is read in its place. Depth is bounded: a message is never
+    nested more than once or twice, and a reader must not loop on a strange
+    object. Never raises.
+    """
+    if depth > 4:
+        return []
+    try:
+        segments = list(getattr(message, "segments", None) or [])
+    except Exception:
+        return []
+    out = []
+    for segment in segments:
+        try:
+            inner = getattr(segment, "data", None)
+            nested = inner is not None and hasattr(inner, "segments")
+        except Exception:
+            nested = False
+        if nested:
+            out.extend(_all_segments(inner, depth + 1))
+        else:
+            out.append(segment)
+    return out
+
+
 def lines_in_message(message):
     """Every line of ONE bank message, in the order the bank wrote them.
 
@@ -178,6 +206,12 @@ def lines_in_message(message):
     were spent guessing instead -- at the character set, at the instant-
     payment flag, at a stale dialog -- and each guess was wrong.
 
+    The lines sit inside the encryption envelope where a bank sends one:
+    HNHBK, HNVSK, HNVSD and HNHBS at the top, and HIRMG/HIRMS inside HNVSD.
+    Reading only the top level found nothing there -- on 05.12.2026 a
+    Sparkasse refused the answer to a parked release with 9010, and the log
+    said "nothing recorded". So the envelope is opened, at any depth.
+
     Never raises: this runs while a message is being handled, and a reader
     that throws turns a readable refusal into a crash.
 
@@ -185,12 +219,7 @@ def lines_in_message(message):
     :return: a list of {"code", "reference", "text", "detail"}
     """
     lines = []
-    try:
-        segments = list(getattr(message, "segments", None) or [])
-    except Exception:
-        return lines
-
-    for segment in segments:
+    for segment in _all_segments(message):
         try:
             kind = _text(getattr(getattr(segment, "header", None), "type", None))
             if kind.upper()[:5] not in _ANSWER_SEGMENTS:
