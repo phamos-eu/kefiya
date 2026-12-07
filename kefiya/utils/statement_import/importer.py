@@ -130,6 +130,32 @@ def counter_account_for(transaction: dict, counter_account: str, fee_account: st
     return counter_account
 
 
+def get_or_create_cost_center(cost_center_name: str, company: str) -> str:
+    """Return the name of the Cost Center called `cost_center_name` in `company`, creating it
+    under the company's default Cost Center if it does not exist yet."""
+    existing = frappe.db.get_value("Cost Center", {"cost_center_name": cost_center_name, "company": company}, "name")
+    if existing:
+        return existing
+
+    default_cost_center = frappe.get_cached_value("Company", company, "cost_center")
+    if default_cost_center and frappe.db.get_value("Cost Center", default_cost_center, "is_group"):
+        parent = default_cost_center
+    else:
+        parent = frappe.db.get_value("Cost Center", {"company": company, "is_group": 1}, "name", order_by="lft")
+    if not parent:
+        frappe.throw(_("No parent Cost Center found for company {0}.").format(company))
+
+    doc = frappe.get_doc({
+        "doctype": "Cost Center",
+        "cost_center_name": cost_center_name,
+        "company": company,
+        "parent_cost_center": parent,
+        "is_group": 0,
+    })
+    doc.insert(ignore_permissions=True)
+    return doc.name
+
+
 def make_bank_transaction(transaction: dict, bank_account: str, company: str, submit: bool) -> str:
     from kefiya.kefiya.doctype.kefiya_bank_statement_import.kefiya_bank_statement_import import (
         get_bank_account_data,
@@ -155,9 +181,17 @@ def make_bank_transaction(transaction: dict, bank_account: str, company: str, su
         "transaction_id": transaction["transaction_id"],
     })
     meta = frappe.get_meta(BANK_TRANSACTION)
-    for key, fieldname in (("party_account_number", "bank_party_account_number"), ("transaction_type", "transaction_type")):
+    for key, fieldname in (
+        ("party_account_number", "bank_party_account_number"),
+        ("transaction_type", "transaction_type"),
+    ):
         if transaction.get(key) and meta.has_field(fieldname):
             doc.set(fieldname, transaction[key])
+    if transaction.get("cost_center") and meta.has_field("cost_center"):
+        cost_center = transaction["cost_center"]
+        if frappe.db.get_single_value("Kefiya Settings", "auto_create_cost_center"):
+            cost_center = get_or_create_cost_center(cost_center, company)
+        doc.cost_center = cost_center
     if transaction.get("currency"):
         # Bank Transaction refuses a currency that is not the bank account's
         doc.currency = transaction["currency"]
@@ -206,7 +240,12 @@ def make_journal_entry(transaction: dict, bank: frappe._dict, company: str, acco
         "debit_in_account_currency": 0 if deposit else amount,
         "credit_in_account_currency": amount if deposit else 0,
     }
-    if frappe.get_cached_value("Account", account, "report_type") == "Profit and Loss":
+    if transaction.get("cost_center"):
+        cost_center = transaction["cost_center"]
+        if frappe.db.get_single_value("Kefiya Settings", "auto_create_cost_center"):
+            cost_center = get_or_create_cost_center(cost_center, company)
+        counter_row["cost_center"] = cost_center
+    elif frappe.get_cached_value("Account", account, "report_type") == "Profit and Loss":
         counter_row["cost_center"] = frappe.get_cached_value("Company", company, "cost_center")
     doc.append("accounts", bank_row)
     doc.append("accounts", counter_row)
