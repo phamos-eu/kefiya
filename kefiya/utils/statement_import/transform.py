@@ -4,8 +4,8 @@
 """Turn the raw rows of a statement file into transactions, by a validated mapping.
 
 A transaction is a dict with the keys date, amount (signed), party_name, description and
-transaction_id, plus currency, reference_number, party_iban, party_account_number and
-transaction_type when the mapping has them.
+transaction_id, plus currency, reference_number, party_iban, party_account_number,
+transaction_type and cost_center when the mapping has them.
 """
 
 import hashlib
@@ -212,6 +212,7 @@ class Transform:
             ("reference_number", "reference_number"),
             ("party_account_number", "party_account_number"),
             ("transaction_type", "transaction_type"),
+            ("cost_center", "cost_center"),
         ):
             if target in columns:
                 transaction[key] = self.column(row, target)

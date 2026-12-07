@@ -11,6 +11,7 @@
   "overlap_days",
   "column_break_gv35w",
   "delete_payment_entries_on_unreconciliation",
+  "auto_create_cost_center",
   "show_reconcile_confirmation_dialog",
   "mastercard",
   "column_break_qzdrd",
@@ -76,6 +77,13 @@
    "fieldname": "delete_payment_entries_on_unreconciliation",
    "fieldtype": "Check",
    "label": "Delete Payment Entries on Unreconciliation"
+  },
+  {
+   "default": "0",
+   "description": "When a Bank Transaction imported from a statement file names a Cost Center, create it if it does not exist yet, otherwise use the existing one, to set it on the Bank Transaction and Journal Entry documents.",
+   "fieldname": "auto_create_cost_center",
+   "fieldtype": "Check",
+   "label": "Auto Create Cost Center on Import"
   },
   {
    "default": "0",
