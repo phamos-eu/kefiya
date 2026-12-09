@@ -138,6 +138,12 @@ def get_voucher_cost_center(payment_document, payment_entry):
     if payment_document == "Purchase Invoice":
         return frappe.db.get_value("Purchase Invoice", payment_entry, "cost_center")
 
+    if payment_document == "Journal Entry":
+        cost_centers = frappe.get_all(
+            "Journal Entry Account", filters={"parent": payment_entry}, pluck="cost_center"
+        )
+        return next((cost_center for cost_center in cost_centers if cost_center), None)
+
     return None
 
 
