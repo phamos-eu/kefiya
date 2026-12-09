@@ -118,25 +118,28 @@ def get_voucher_expense_account(payment_document, payment_entry, company_account
 
 
 def get_voucher_cost_center(payment_document, payment_entry):
-    """Return the Cost Center of the Purchase Invoice reconciled against this
-    Bank Transaction, directly or through a Payment Entry that settles one."""
+    """Return the Cost Center of the Purchase/Sales Invoice reconciled against
+    this Bank Transaction, directly or through a Payment Entry that settles one."""
     if payment_document == "Payment Entry":
-        purchase_invoices = frappe.get_all(
+        references = frappe.get_all(
             "Payment Entry Reference",
-            filters={"parent": payment_entry, "reference_doctype": "Purchase Invoice"},
-            pluck="reference_name",
+            filters={
+                "parent": payment_entry,
+                "reference_doctype": ["in", ["Purchase Invoice", "Sales Invoice"]],
+            },
+            fields=["reference_doctype", "reference_name"],
         )
         return next(
             (
                 cost_center
-                for pi in purchase_invoices
-                if (cost_center := get_voucher_cost_center("Purchase Invoice", pi))
+                for reference in references
+                if (cost_center := get_voucher_cost_center(reference.reference_doctype, reference.reference_name))
             ),
             None,
         )
 
-    if payment_document == "Purchase Invoice":
-        return frappe.db.get_value("Purchase Invoice", payment_entry, "cost_center")
+    if payment_document in ("Purchase Invoice", "Sales Invoice"):
+        return frappe.db.get_value(payment_document, payment_entry, "cost_center")
 
     if payment_document == "Journal Entry":
         cost_centers = frappe.get_all(
