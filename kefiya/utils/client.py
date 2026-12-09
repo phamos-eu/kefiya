@@ -297,6 +297,52 @@ def create_payment_entry(bank_transaction_name, invoice_name, match_against):
         return paid_amount, payment_entry.name, unallocated_amount, outstanding_amount, diff
 
 
+@frappe.whitelist(methods=["POST"])
+def create_journal_entry_bts(
+	bank_transaction_name: str,
+	reference_number: str | None = None,
+	reference_date: str | None = None,
+	posting_date: str | None = None,
+	entry_type: str | None = None,
+	second_account: str | None = None,
+	mode_of_payment: str | None = None,
+	party_type: str | None = None,
+	party: str | None = None,
+	cost_center: str | None = None,
+):
+	"""Wrap ERPNext's create_journal_entry_bts to let the client manually set a Cost
+	Center, applied to every row of the resulting Journal Entry and to the Bank
+	Transaction itself (ERPNext's own version always defaults to the company's
+	Cost Center and has no parameter for this)."""
+	from erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool import (
+		create_journal_entry_bts as erpnext_create_journal_entry_bts,
+	)
+
+	transaction = erpnext_create_journal_entry_bts(
+		bank_transaction_name=bank_transaction_name,
+		reference_number=reference_number,
+		reference_date=reference_date,
+		posting_date=posting_date,
+		entry_type=entry_type,
+		second_account=second_account,
+		mode_of_payment=mode_of_payment,
+		party_type=party_type,
+		party=party,
+	)
+
+	if cost_center:
+		journal_entries = [
+			pe.payment_entry for pe in transaction.payment_entries
+			if pe.payment_document == "Journal Entry"
+		]
+		for journal_entry in journal_entries:
+			frappe.db.set_value("Journal Entry Account", {"parent": journal_entry}, "cost_center", cost_center)
+		frappe.db.set_value("Bank Transaction", bank_transaction_name, "cost_center", cost_center)
+		transaction.reload()
+
+	return transaction
+
+
 def _get_priority_parties(assign_against):
 	"""Return set of party names (customer/supplier) that have at least one
 	unreconciled Bank Transaction, so we can show those invoices first in the wizard.

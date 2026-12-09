@@ -15,6 +15,7 @@ class CustomBankTransaction(BankTransaction):
         Party) from the voucher(s) this Bank Transaction is reconciled against."""
         if self.unallocated_amount > 0 or not self.payment_entries:
             self.expense_account = None
+            self.cost_center = None
             return
 
         company_account = frappe.get_value("Bank Account", self.bank_account, "account")
@@ -24,6 +25,15 @@ class CustomBankTransaction(BankTransaction):
                 account
                 for pe in self.payment_entries
                 if (account := get_voucher_expense_account(pe.payment_document, pe.payment_entry, company_account))
+            ),
+            None,
+        )
+
+        self.cost_center = next(
+            (
+                cost_center
+                for pe in self.payment_entries
+                if (cost_center := get_voucher_cost_center(pe.payment_document, pe.payment_entry))
             ),
             None,
         )
@@ -105,6 +115,39 @@ def get_voucher_expense_account(payment_document, payment_entry, company_account
 
     accounts = sorted({account for account in accounts if account and account != company_account})
     return accounts[0] if accounts else None
+
+
+def get_voucher_cost_center(payment_document, payment_entry):
+    """Return the Cost Center of the Purchase/Sales Invoice reconciled against
+    this Bank Transaction, directly or through a Payment Entry that settles one."""
+    if payment_document == "Payment Entry":
+        references = frappe.get_all(
+            "Payment Entry Reference",
+            filters={
+                "parent": payment_entry,
+                "reference_doctype": ["in", ["Purchase Invoice", "Sales Invoice"]],
+            },
+            fields=["reference_doctype", "reference_name"],
+        )
+        return next(
+            (
+                cost_center
+                for reference in references
+                if (cost_center := get_voucher_cost_center(reference.reference_doctype, reference.reference_name))
+            ),
+            None,
+        )
+
+    if payment_document in ("Purchase Invoice", "Sales Invoice"):
+        return frappe.db.get_value(payment_document, payment_entry, "cost_center")
+
+    if payment_document == "Journal Entry":
+        cost_centers = frappe.get_all(
+            "Journal Entry Account", filters={"parent": payment_entry}, pluck="cost_center"
+        )
+        return next((cost_center for cost_center in cost_centers if cost_center), None)
+
+    return None
 
 
 def get_journal_entry_party(journal_entry):
