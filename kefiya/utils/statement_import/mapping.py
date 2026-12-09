@@ -53,7 +53,6 @@ COLUMN_TARGETS = {
     "party_iban": "Party IBAN",
     "party_account_number": "Party Account No.",
     "transaction_type": "Transaction Type",
-    "cost_center": "Cost Center",
 }
 
 DESCRIPTION_FORMATTERS = ("joined", "dkb_visa", "paypal")
