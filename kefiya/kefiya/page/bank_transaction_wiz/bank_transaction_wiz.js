@@ -774,6 +774,19 @@ kefiya.tools.AssignWizardRow = class AssignWizardRow {
 					default: me.data.party,
 					read_only: me.data.party ? 1 : 0,
 				}, {
+					label: 'Cost Center',
+					fieldname: 'cost_center',
+					fieldtype: 'Link',
+					options: 'Cost Center',
+					get_query: () => {
+						return {
+							filters: {
+								is_group: 0,
+								company: me.data.company,
+							},
+						};
+					},
+				}, {
 					fieldname: 'accounting_entries_section',
 					fieldtype: 'Section Break',
 				}, {
@@ -802,9 +815,10 @@ kefiya.tools.AssignWizardRow = class AssignWizardRow {
 					const mode_of_payment = dialog.get_value("mode_of_payment")
 					const party_type = dialog.get_value("party_type")
 					const party = dialog.get_value("party")
+					const cost_center = dialog.get_value("cost_center")
 
 					frappe.call({
-						method: "erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.create_journal_entry_bts",
+						method: "kefiya.utils.client.create_journal_entry_bts",
 						args: {
 							bank_transaction_name,
 							reference_number,
@@ -815,7 +829,8 @@ kefiya.tools.AssignWizardRow = class AssignWizardRow {
 							account,
 							mode_of_payment,
 							party_type,
-							party
+							party,
+							cost_center
 						},
 						callback: function(response) {
 							if(response.message) {
