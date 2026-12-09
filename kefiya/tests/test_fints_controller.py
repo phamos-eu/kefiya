@@ -19,8 +19,8 @@ from fints.exceptions import (
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
 
-from kefiya.utils import fints_controller, fints_controller_legacy
-from kefiya.utils.fints_controller import FetchRefused, FetchTanRequired
+from kefiya.utils import fints_controller, fints_controller_legacy, tan_challenge
+from kefiya.utils.fints_controller import FetchRefused, FetchTanRequired, TanInteractionRequired
 from kefiya.utils.fints_controller_legacy import TanAuthenticationRequired
 
 CONTROLLERS = (fints_controller.FinTSController, fints_controller_legacy.FinTSController)
@@ -35,7 +35,32 @@ def make_controller(cls):
     controller.fints_connection = MagicMock()
     controller.get_fints_account_by_iban = MagicMock()
     controller.interactive = MagicMock()
+    if cls is fints_controller.FinTSController:
+        # No dialog standing, so a fetch opens one, as on a fresh login. A
+        # mock would otherwise read as one, and this controller's
+        # client_session would join it unopened.
+        controller.fints_connection._standing_dialog = None
+        # This fork's controller reads the statements through the library's
+        # internals to keep a TAN challenge (_get_transactions_raw), and parks
+        # and announces that challenge itself. Both are tested elsewhere; here
+        # the statement request is the library's public one, as in the legacy
+        # controller, and nothing is parked.
+        controller._get_transactions_raw = (
+            lambda account, start, end, include_pending=False:
+            controller.fints_connection.get_transactions(account, start, end))
+        controller.ask_for_tan = MagicMock()
+        controller._publish_tan_prompt = MagicMock()
+        controller._await_release = MagicMock(return_value=None)
+        controller._park_tan_challenge = MagicMock(return_value=True)
     return controller
+
+
+#: What a TAN request on the fetch ends in. The legacy controller can only
+#: say that a TAN is needed; this fork's controller asks for it.
+TAN_ON_FETCH = {
+    fints_controller.FinTSController: TanInteractionRequired,
+    fints_controller_legacy.FinTSController: FetchTanRequired,
+}
 
 
 class TestFetchTanRequired(FrappeTestCase):
@@ -47,7 +72,7 @@ class TestFetchTanRequired(FrappeTestCase):
                 controller.fints_connection.get_transactions.return_value = MagicMock(
                     spec=NeedTANResponse
                 )
-                with self.assertRaises(FetchTanRequired):
+                with self.assertRaises(TAN_ON_FETCH[cls]):
                     controller.get_fints_transactions(start, add_days(getdate(), -1))
 
     def test_sca_required_error_on_fetch_raises_clear_error(self):
@@ -296,8 +321,11 @@ def bank_responds(code, text, exc):
 
 class TestFetchBankRefusal(FrappeTestCase):
     def test_9010_shows_the_bank_reason_instead_of_bpd(self):
-        # fints says "could not fetch BPD" for any 9010, also on the fetch
-        for cls in CONTROLLERS:
+        # fints says "could not fetch BPD" for any 9010, also on the fetch.
+        # Legacy only: this fork's controller says it one level up, in
+        # import_fints_transactions, where the failed fetch is also written
+        # to the login (bank_refusal_text, test_one_bank_code_table).
+        for cls in (fints_controller_legacy.FinTSController,):
             with self.subTest(controller=cls.__module__):
                 controller = make_controller(cls)
                 controller.fints_connection.connection.session = requests.Session()
@@ -342,52 +370,43 @@ class TestFetchBankRefusal(FrappeTestCase):
 
 
 class TestTanChallenge(FrappeTestCase):
-    def test_qr_image_and_escaped_text(self):
+    """The challenge is read by kefiya.utils.tan_challenge, which the fork
+    already had: the image as {mime, data}, the bank's text without its
+    markup, and only PNG, JPEG and GIF as image types."""
+
+    def test_qr_image_and_plain_text(self):
         response = MagicMock(
             spec=NeedTANResponse,
-            challenge="Scan the code <now>",
+            challenge="Scan the code <b>now</b>",
             challenge_html=None,
+            challenge_hhduc=None,
             challenge_matrix=("image/png", b"\x89PNG"),
         )
-        challenge = fints_controller.tan_challenge(response)
-        self.assertEqual(challenge["text"], "Scan the code &lt;now&gt;")
-        self.assertEqual(challenge["image"], "data:image/png;base64,iVBORw==")
+        challenge = tan_challenge.challenge_of(response)
+        self.assertEqual(challenge["text"], "Scan the code now")
+        self.assertEqual(challenge["image"], {"mime": "image/png", "data": "iVBORw=="})
 
     def test_non_image_matrix_is_dropped(self):
-        for mime_type in ("text/html", 'image/png" onerror="alert(1)'):
+        for mime_type in ("text/html", 'image/png" onerror="alert(1)', "image/svg+xml"):
             with self.subTest(mime_type=mime_type):
                 response = MagicMock(
                     spec=NeedTANResponse,
                     challenge=None,
                     challenge_html=None,
+                    challenge_hhduc=None,
                     challenge_matrix=(mime_type, b"<script>"),
                 )
-                self.assertIsNone(fints_controller.tan_challenge(response))
+                self.assertEqual(tan_challenge.challenge_of(response), {})
 
-    def test_structured_text_comes_from_challenge_html(self):
+    def test_text_from_challenge_html_loses_its_markup(self):
         response = MagicMock(
             spec=NeedTANResponse,
-            challenge="<b>Betrag</b>",
+            challenge=None,
             challenge_html="<b>Betrag</b>",
+            challenge_hhduc=None,
             challenge_matrix=None,
         )
-        self.assertEqual(fints_controller.tan_challenge(response), {"text": "<b>Betrag</b>"})
-
-    def test_ask_for_tan_sends_the_challenge(self):
-        for decoupled, request in ((False, "request_tan"), (True, "request_mfa_confirmation")):
-            with self.subTest(decoupled=decoupled):
-                controller = make_controller(fints_controller.FinTSController)
-                controller._FinTSController__persist_fints_state = MagicMock()
-                response = MagicMock(
-                    spec=NeedTANResponse,
-                    decoupled=decoupled,
-                    challenge="Scan the code",
-                    challenge_html=None,
-                    challenge_matrix=None,
-                )
-                controller.ask_for_tan(response)
-                kwargs = getattr(controller.interactive, request).call_args.kwargs
-                self.assertEqual(kwargs["challenge"], {"text": "Scan the code"})
+        self.assertEqual(tan_challenge.challenge_of(response), {"text": "Betrag"})
 
 
 class TestResolveTanInteraction(FrappeTestCase):
@@ -399,20 +418,32 @@ class TestResolveTanInteraction(FrappeTestCase):
         with patch.object(client, "_use_tan_authentication", return_value=True), \
                 patch.object(fints_controller, "FinTSController", controller):
             return client.resolve_tan_interaction(
-                "DKB phamos", {"mfa_confirmation": 1, "tan": "123456"}
+                "DKB Test", {"mfa_confirmation": 1, "tan": "123456"}
             )
 
     def test_accepted_tan_returns_the_accounts(self):
         controller = MagicMock()
         controller.return_value.get_fints_accounts.return_value = [{"iban": "DE02120300000000202051"}]
-        self.assertEqual(
-            self.resolve(controller),
-            {"tan_resolved": True, "accounts": [{"iban": "DE02120300000000202051"}]},
-        )
+        result = self.resolve(controller)
+        self.assertEqual(result["status"], "submitted")
+        self.assertEqual(result["accounts"], [{"iban": "DE02120300000000202051"}])
 
     def test_further_interaction_is_reported(self):
         controller = MagicMock(side_effect=fints_controller.TanInteractionRequired())
-        self.assertEqual(self.resolve(controller), {"tan_resolved": False})
+        result = self.resolve(controller)
+        self.assertEqual(result["status"], "tan_required")
+
+
+def own_client_classes_off():
+    """This fork builds its client from the library's class plus the VoP
+    branch and the bank quirks; off, it is FinTS3PinTanClient as patched."""
+    from contextlib import ExitStack
+
+    from kefiya.utils import fints_bank_quirks, fints_vop_client
+    stack = ExitStack()
+    stack.enter_context(patch.object(fints_vop_client, "client_class", return_value=None))
+    stack.enter_context(patch.object(fints_bank_quirks, "with_bank_quirks", side_effect=lambda cls: cls))
+    return stack
 
 
 class TestLoginRejected(FrappeTestCase):
@@ -428,6 +459,7 @@ class TestLoginRejected(FrappeTestCase):
                 with patch("frappe.get_doc", return_value=kefiya_login), \
                         patch("frappe.has_permission"), \
                         patch(cls.__module__ + ".FinTS3PinTanClient", return_value=fints_client), \
+                        own_client_classes_off(), \
                         self.assertRaises(fints_controller.LoginRejected) as ctx:
                     cls("DKB Test")
                 message = str(ctx.exception)

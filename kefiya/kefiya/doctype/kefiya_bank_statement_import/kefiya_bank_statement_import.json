@@ -21,8 +21,13 @@
   "counter_account",
   "fee_account",
   "status",
+  "import_log_section",
+  "file_format",
+  "file_hash",
   "payload_count",
+  "column_break_import_log",
   "imported_records",
+  "duplicate_records",
   "skipped_records",
   "failed_records",
   "log_section",
@@ -30,8 +35,7 @@
   "import_log",
   "mapping_section",
   "mapping",
-  "row_accounts",
-  "file_hash"
+  "row_accounts"
  ],
  "fields": [
   {
@@ -132,30 +136,57 @@
    "read_only": 1
   },
   {
+   "collapsible": 1,
+   "depends_on": "eval:doc.file_hash",
+   "fieldname": "import_log_section",
+   "fieldtype": "Section Break",
+   "label": "Import Log"
+  },
+  {
+   "fieldname": "file_format",
+   "fieldtype": "Data",
+   "label": "File Format",
+   "read_only": 1
+  },
+  {
+   "description": "SHA-256 of the imported file, so the log names exactly what was read.",
+   "fieldname": "file_hash",
+   "fieldtype": "Data",
+   "label": "File Hash (SHA-256)",
+   "read_only": 1
+  },
+  {
    "fieldname": "payload_count",
    "fieldtype": "Int",
-   "hidden": 1,
    "label": "Payload Count",
    "read_only": 1
   },
   {
+   "fieldname": "column_break_import_log",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "imported_records",
    "fieldtype": "Int",
-   "hidden": 1,
    "label": "Imported Records",
    "read_only": 1
   },
   {
+   "fieldname": "duplicate_records",
+   "fieldtype": "Int",
+   "label": "Already Present",
+   "read_only": 1
+  },
+  {
+   "description": "Rows not booked for any reason: already present, other currency, not yet booked by the bank, unknown account or unreadable.",
    "fieldname": "skipped_records",
    "fieldtype": "Int",
-   "hidden": 1,
    "label": "Skipped Records",
    "read_only": 1
   },
   {
    "fieldname": "failed_records",
    "fieldtype": "Int",
-   "hidden": 1,
    "label": "Failed Records",
    "read_only": 1
   },
@@ -200,18 +231,11 @@
    "label": "Row Accounts",
    "options": "JSON",
    "read_only": 1
-  },
-  {
-   "fieldname": "file_hash",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "File Hash",
-   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-14 12:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Bank Statement Import",

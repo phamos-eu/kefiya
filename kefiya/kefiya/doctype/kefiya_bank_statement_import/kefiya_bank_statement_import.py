@@ -1,19 +1,38 @@
-import frappe
-from frappe.model.document import Document
+# Copyright (c) 2024, jHetzer and contributors
+# For license information, please see license.txt
+
+"""Import a statement file.
+
+This document is a form and a status; the reading lives in
+statement_formats.py and the booking in statement_import.py.
+
+It used to hold both, twice: two near-identical methods that differed only in
+the file's encoding, each with its own amount parser -- one of which divided
+by a hundred whenever an amount carried no decimal separator. The encoding is
+now handled once, the layout that needed them is declared as a profile, and
+those 250 lines are gone with the bug in them.
+
+The original (phamos, November 2026) added a second way beside it: a column
+mapping for any CSV, with templates, a preview and Journal Entries as a
+target, run in the background. Both are here; start_import picks by what it
+is given. The original's fixed-position fallback for unknown files is not --
+it is the code described above, and an unknown file now asks for a mapping.
+"""
+
 import csv
-import io
-import os
-from frappe.utils import get_files_path
-from datetime import datetime
-from frappe import _
-import chardet
 import hashlib
 import json
+import os
 
-from frappe.utils import cint, flt, strip_html
+import chardet
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import flt, get_files_path, strip_html
 from frappe.utils.background_jobs import is_job_enqueued
 from frappe.utils.synchronization import filelock
 
+from kefiya.utils import auszug_einlesen, statement_import
 from kefiya.utils.statement_import import importer, reader
 from kefiya.utils.statement_import import mapping as statement_mapping
 from kefiya.utils.statement_import import templates as statement_templates
@@ -27,6 +46,10 @@ from kefiya.utils.statement_import.presets import (  # noqa: F401 - imported fro
 	PRESETS,
 )
 from kefiya.utils.statement_import.transform import parse_german_amount, transform
+
+#: The built-in mappings for which this app has a profile of its own, made for
+#: the same export. Those profiles read it; the mapping is for the rest.
+OWN_PROFILE_FOR = {DKB_GIRO: "dkb_giro", DKB_VISA: "dkb_visa"}
 
 PREVIEW_SAMPLE_ROWS = 15
 PREVIEW_MAX_ROWS = 500
@@ -91,7 +114,25 @@ class KefiyaBankStatementImport(Document):
 			return f.read()
 
 	@frappe.whitelist()
-	def get_preview(self, mapping=None, template=None, import_as=None):
+	def plan_import(self, file_url: str, bank_account: str | None = None):
+		"""Report what an import would do, without writing anything.
+
+		A bulk insert of bookings is the kind of write that should be looked
+		at before it happens, not explained afterwards: which format was
+		recognised, how the first bookings were understood -- above all which
+		way round the signs came out -- and how many rows are already present.
+		"""
+		frappe.has_permission(
+			"Kefiya Bank Statement Import", ptype="read", doc=self, throw=True)
+		summary = statement_import.plan(
+			file_url, bank_account or self.bank_account)
+		summary["same_file_imported_as"] = self.same_file_imported_as(
+			summary.get("file_hash"))
+		return statement_import.without_entries(summary)
+
+	@frappe.whitelist()
+	def get_preview(self, mapping: str | dict | None = None, template: str | None = None,
+					import_as: str | None = None):
 		"""Show what an import with this mapping would do; nothing is written.
 
 		Without a mapping, the given template is used, else the one that fits the file,
@@ -157,15 +198,43 @@ class KefiyaBankStatementImport(Document):
 		return preview
 
 	@frappe.whitelist(methods=["POST"])
-	def start_import(self, file_url=None, bank_account=None, company=None, mapping=None, template=None,
-					 import_as=None, counter_account=None, fee_account=None, row_accounts=None):
+	def start_import(self, file_url: str | None = None, bank_account: str | None = None,
+					 company: str | None = None, mapping: str | dict | None = None,
+					 template: str | None = None, import_as: str | None = None,
+					 counter_account: str | None = None, fee_account: str | None = None,
+					 row_accounts: str | dict | None = None):
 		"""Import this doc's file into this doc's bank account.
 
-		The first three arguments come from the client and are only checked against the doc,
-		so a caller cannot import another file or into another account. Without a mapping,
-		a DKB or PayPal export is imported by its built-in mapping, other files by the old
-		fixed-position import. With a mapping the import runs in the background.
+		Two ways, one entry point:
+
+		- with a column mapping or a template (the wizard), or into Journal
+		  Entries: the original's mapped import, run in the background;
+		- otherwise by the format the file is recognised as (camt.053, MT940,
+		  the bank profiles) -- see start_profile_import.
+
+		The first three arguments come from the client and are only checked
+		against the doc, so a caller cannot import another file or into another
+		account (taken over from the original, #61).
 		"""
+		self.check_start(file_url, bank_account, company)
+		if mapping or template or (import_as and import_as != importer.BANK_TRANSACTION) or self.only_a_preset_reads_it():
+			return self.start_mapped_import(mapping, template, import_as, counter_account, fee_account, row_accounts)
+		return self.start_profile_import()
+
+	def only_a_preset_reads_it(self):
+		"""A file the original's built-in mappings recognise by its header, and
+		no profile of ours is made for: a PayPal export.
+
+		Our generic sepa_csv profile does take a PayPal export -- and reads none
+		of its rows. Where we have a profile made for the format (the two DKB
+		exports), that profile stays in charge.
+		"""
+		rawdata = self.read_file()
+		preset = find_header(rawdata)[0]
+		return bool(preset) and statement_import.format_of(rawdata) != OWN_PROFILE_FOR.get(preset)
+
+	def check_start(self, file_url, bank_account, company):
+		"""Throw unless this import may start: for both ways, before they part."""
 		# frm.call sends the whole form, and run_doc_method builds this doc from it, so its
 		# file, bank account and company are the client's. Only the saved values count.
 		self.reload()
@@ -173,25 +242,17 @@ class KefiyaBankStatementImport(Document):
 		for value, fieldname in ((file_url, 'import_file'), (bank_account, 'bank_account'), (company, 'company')):
 			if value and value != self.get(fieldname):
 				frappe.throw(_('{0} does not match this import.').format(_(self.meta.get_label(fieldname))))
-		if frappe.db.get_value('Bank Account', self.bank_account, 'company') != self.company:
-			frappe.throw(_('Bank Account {0} does not belong to company {1}.').format(self.bank_account, self.company))
 		if self.status in ('Queued', 'In Progress') and is_job_enqueued(self.job_id()):
 			frappe.throw(_('This import is running already.'))
+		# A file read by its format is no reason to import into another company's bank
+		# account; the check used to sit on the mapped way only.
+		if frappe.db.get_value('Bank Account', self.bank_account, 'company') != self.company:
+			frappe.throw(_('Bank Account {0} does not belong to company {1}.').format(self.bank_account, self.company))
 
+	def start_mapped_import(self, mapping, template, import_as, counter_account, fee_account, row_accounts):
+		"""The wizard's way: a column mapping, checked here and run in the background."""
 		rawdata = self.read_file()
-		if not mapping and not template:
-			statement_format, header_index = find_header(rawdata)
-			if not statement_format:
-				self.start_legacy_import(rawdata)
-				return
-			mapping = dict(PRESETS[statement_format], header_row=header_index)
-			template = statement_templates.BUILTIN_PREFIX + statement_format
-		elif not mapping:
-			candidate = statement_templates.get_candidate(template)
-			if not candidate:
-				frappe.throw(_('Template {0} not found.').format(template))
-			mapping = (statement_templates.suggest(rawdata, [candidate]) or candidate)['mapping']
-
+		mapping, template = self.resolve_mapping(rawdata, mapping, template)
 		settings = self.check_import(rawdata, mapping, import_as, counter_account, fee_account, row_accounts)
 		settings.update({
 			'template': template,
@@ -216,6 +277,78 @@ class KefiyaBankStatementImport(Document):
 			docname=self.name,
 		)
 
+	@staticmethod
+	def resolve_mapping(rawdata, mapping, template):
+		"""The mapping to import with, and the template it came from.
+
+		Given as is; else the template's, fitted to this file; else the built-in
+		one for a DKB or PayPal export recognised by its header.
+		"""
+		if mapping:
+			return mapping, template
+		if template:
+			candidate = statement_templates.get_candidate(template)
+			if not candidate:
+				frappe.throw(_('Template {0} not found.').format(template))
+			return (statement_templates.suggest(rawdata, [candidate]) or candidate)['mapping'], template
+		statement_format, header_index = find_header(rawdata)
+		if not statement_format:
+			frappe.throw(_('Choose a column mapping for this file.'))
+		return (dict(PRESETS[statement_format], header_row=header_index),
+				statement_templates.BUILTIN_PREFIX + statement_format)
+
+	def start_profile_import(self):
+		"""Book the file by the format it was recognised as (camt.053, MT940,
+		the bank profiles of statement_formats). Synchronous, as it always was.
+
+		The company comes from each booking's own Bank Account -- a file
+		covering twenty accounts covers a dozen companies with them, and one
+		field on this form cannot speak for all of them.
+		"""
+		summary = statement_import.plan(
+			self.import_file, self.bank_account, dry_run=False)
+
+		# The import log: what was read, how it was recognised, and what
+		# became of every row. Written before the status, so an import that
+		# ends in "Error" still names the file it could not read.
+		self.db_set({
+			"file_hash": summary.get("file_hash"),
+			"file_format": summary.get("label") or summary.get("format"),
+			"payload_count": summary.get("total") or 0,
+			"imported_records": summary.get("created") or 0,
+			"duplicate_records": summary.get("duplicates") or 0,
+			"skipped_records": summary.get("skipped") or 0,
+		})
+
+		# One status, set once. It used to be set to Error or Partial Success
+		# and then overwritten with Success whenever no line was unreadable.
+		if not summary.get("profile"):
+			self.update_status('Error')
+		elif any(summary.get(key) for key in (
+				"failed", "unreadable", "currency_mismatch")):
+			self.update_status('Partial Success')
+		else:
+			self.update_status('Success')
+
+		if summary.get("unreadable_lines"):
+			# Skipped, not guessed at -- and said where, so the row can be
+			# found in the file.
+			frappe.msgprint(_(
+				"These lines could not be read and were skipped: {0}"
+			).format(", ".join(str(n) for n in summary["unreadable_lines"])))
+
+		if self.submit_after_success:
+			# Deliberately not submitted. Submitting a booking is an approval,
+			# and an approval is given at the document, not by a checkbox on an
+			# import that ran unattended. Said out loud rather than ignored, so
+			# the setting does not look as if it worked.
+			frappe.msgprint(_(
+				"{0} bookings were created as drafts. Submitting them is left"
+				" to the Bank Transaction list."
+			).format(summary.get("created") or 0))
+
+		return statement_import.without_entries(summary)
+
 	def job_id(self):
 		return f'kefiya_statement_import::{self.name}'
 
@@ -237,7 +370,7 @@ class KefiyaBankStatementImport(Document):
 		if import_as == importer.JOURNAL_ENTRY:
 			bank = importer.bank_account_details(self.bank_account, self.company)
 			importer.check_journal_entry_setup(
-				self.company, bank, counter_account, fee_account, row_accounts, cint(self.submit_after_success))
+				self.company, bank, counter_account, fee_account, row_accounts, False)
 			if row_accounts:
 				ids = {transaction['transaction_id'] for _line, transaction in transform(table, clean)['transactions']}
 				unknown = [transaction_id for transaction_id in row_accounts if transaction_id not in ids]
@@ -288,7 +421,10 @@ class KefiyaBankStatementImport(Document):
 	def import_entries(self, entries, row_accounts):
 		journal_entries = self.import_as == importer.JOURNAL_ENTRY
 		bank = importer.bank_account_details(self.bank_account, self.company)
-		submit = cint(self.submit_after_success)
+		# Drafts, as in the format import: submitting is an approval, given at
+		# the document by a person, not by a checkbox on an unattended import.
+		# finish() says so when the checkbox is set.
+		submit = False
 		total = len(entries)
 		for index, entry in enumerate(entries):
 			if entry['status'] == importer.NEW:
@@ -334,6 +470,12 @@ class KefiyaBankStatementImport(Document):
 			'status': 'Success' if not failed else ('Partial Success' if imported else 'Error'),
 		})
 		self.publish_status()
+		if imported and self.submit_after_success:
+			frappe.publish_realtime(
+				'msgprint',
+				_('{0} documents were created as drafts. Submitting them is left to their list.').format(imported),
+				user=frappe.session.user, after_commit=True,
+			)
 
 	def publish_status(self):
 		frappe.publish_realtime(
@@ -345,42 +487,41 @@ class KefiyaBankStatementImport(Document):
 		self.db_set('status', status)
 		self.publish_status()
 
-	def start_legacy_import(self, rawdata):
-		"""Files Kefiya has no mapping for: the old import by fixed column positions."""
-		encoding = detect_format(rawdata)
-		bank_account, company = self.bank_account, self.company
-		# The file is read once (read_file); newline=None reads it as open() did
-		text = rawdata.decode(encoding or 'utf-8', errors='replace')
-		total_rows = sum(1 for _ in io.StringIO(text, newline=None))-7
-		self.db_set('payload_count', total_rows)
+	@frappe.whitelist()
+	def plan_rebuild(self, file_url: str, bank_account: str | None = None):
+		"""What rebuilding the account from this statement would do.
 
-		try:
-			with io.StringIO(text, newline=None) as csvfile:
-				csv_reader = csv.reader(csvfile)
-				# Skip header (the first 7 rows)
-				for _row in range(7):
-					next(csv_reader)
+		Not an import: an import adds what is missing and keeps what is
+		there. A rebuild replaces the account's bookings for the period the
+		statement speaks for, and says beforehand how many go and how many
+		come -- see auszug_einlesen.
+		"""
+		frappe.has_permission(
+			"Kefiya Bank Statement Import", ptype="write", doc=self, throw=True)
+		return auszug_einlesen.plan(file_url, bank_account or self.bank_account)
 
-				frappe.publish_progress(0, title='Importing Bank Transaction', description='Starting import...')
+	@frappe.whitelist()
+	def start_rebuild(self, file_url: str, bank_account: str | None = None):
+		frappe.has_permission(
+			"Kefiya Bank Statement Import", ptype="write", doc=self, throw=True)
+		return auszug_einlesen.start(
+			file_url, bank_account or self.bank_account, docname=self.name)
 
-				for index, row in enumerate(csv_reader):
-					if encoding == 'utf-8':
-						self.create_new_doc_utf8(row, bank_account, company, index, total_rows)
-					elif encoding == 'ISO-8859-1':
-						self.create_new_doc_iso(row, bank_account, company, index, total_rows)
-					else:
-						frappe.msgprint("Unsupported file format. Only utf-8 and ISO-8859-1 formats are supported currently.")
+	def same_file_imported_as(self, file_hash):
+		"""Earlier imports of exactly this file, by content.
 
-						self.update_status('Error')
-						return
-
-					index += 1
-					progress = int((index / total_rows) * 100)
-					frappe.publish_progress(progress, title='Importing Bank Transaction', description=f'Processing row {index}/{total_rows}')
-
-		except Exception as e:
-			frappe.msgprint(f'Error during import: {e}')
-			self.update_status('Error')
+		Not a refusal: the duplicate check would hold every row back anyway.
+		But "this file was imported on Tuesday" is the faster answer to why
+		nothing is new, and it is the one a reviewer of the log asks first.
+		"""
+		if not file_hash:
+			return []
+		return frappe.get_all(
+			"Kefiya Bank Statement Import",
+			filters={
+				"file_hash": file_hash, "name": ["!=", self.name],
+				"status": ["in", ["Success", "Partial Success"]]},
+			pluck="name", limit=5)
 
 	def get_file_from_url(self, file_url):
 		"""Return the path of the uploaded File with this url; it must lie in the site's files folders."""
@@ -399,117 +540,17 @@ class KefiyaBankStatementImport(Document):
 
 		return file_path
 
-	# utf-8
-	def create_new_doc_utf8(self, row_data, bank_account, company, index, total_rows):
-        # This function create a new document from a csv row
-		try:
-			bank_transaction = frappe.new_doc("Bank Transaction")
-			date =  datetime.strptime( row_data[0], '%d.%m.%Y')
-			description = row_data[4]
-			bank_party_iban = row_data[5]
-			bank_party_name = row_data[3]
-			party, party_type = get_bank_account_data(bank_party_iban)
-			deposit, withdrawal = self.format_amount_utf8(row_data[7])	
-
-			bank_transaction.update({
-				"date": date.strftime('%Y-%m-%d'),
-				"deposit": deposit,
-				"withdrawal": withdrawal, 
-				"bank_account": bank_account,
-				"company": company,
-				"description": description,
-				'bank_party_iban': bank_party_iban,
-				'allocated_amount': 0,
-				'unallocated_amount': abs(withdrawal - deposit),
-				'party': party,
-				'party_type': party_type,
-				"bank_party_name": bank_party_name
-			})
-
-			bank_transaction.insert()
-			if self.submit_after_success:
-				bank_transaction.submit()
-				
-			if index+1==total_rows and self.status=='Not Started':
-				self.db_set('imported_records', index+1)
-				self.update_status('Success')
-
-		except Exception as e:
-			frappe.msgprint(f'Error creating document for row: {row_data} - {e}')
-			self.db_set('imported_records', index)
-			self.update_status('Partial Success')
-
-	def format_amount_utf8(self, amount):
-		deposit, withdrawal = 0,0
-
-		if '.' in amount:
-			amount = amount.replace('.', '')
-		if ',' in amount:
-			amount = amount.replace(',', '.')
-
-		amount = float(amount)
-		if amount >= 0:
-			deposit = amount
-		else:
-			withdrawal = abs(amount)
-
-		return [deposit, withdrawal]
-
-
-	# ISO-8859-1
-	def create_new_doc_iso(self, row_data, bank_account, company, index, total_rows):
-        # This function create a new document from a csv row
-		
-		row_data = ''.join(row_data)
-		row_data = row_data.split(';')
-		try:
-			bank_transaction = frappe.new_doc("Bank Transaction")
-			date =  datetime.strptime( row_data[0], '%d.%m.%Y')
-			description = row_data[4].replace('"', '')
-			bank_party_iban = row_data[5].replace('"', '')
-			bank_party_name = row_data[3].replace('"', '')
-			party, party_type = get_bank_account_data(bank_party_iban)
-			deposit, withdrawal = self.format_amount_iso(row_data[7])			
-
-			bank_transaction.update({
-				"date": date.strftime('%Y-%m-%d'),
-				"deposit": deposit,
-				"withdrawal": withdrawal, 
-				"bank_account": bank_account,
-				"company": company,
-				"description": description,
-				'bank_party_iban': bank_party_iban,
-				'allocated_amount': 0,
-				'unallocated_amount': abs(withdrawal - deposit),
-				'party': party,
-				'party_type': party_type,
-				"bank_party_name":  bank_party_name
-			})
-
-			bank_transaction.insert()
-			if self.submit_after_success:
-				bank_transaction.submit()
-
-			if index+1==total_rows and self.status=='Not Started':
-				self.db_set('imported_records', index+1)
-				self.update_status('Success')
-		except Exception as e:
-			frappe.msgprint(f'Error creating document for row: {row_data} - {e}')
-			
-			self.db_set('imported_records', index)
-			self.update_status('Partial Success')
-	
 	def format_amount_iso(self, amount):
-		"""Split a German amount such as '"-1.234,56"' into [deposit, withdrawal]."""
-		deposit, withdrawal = 0, 0
+		"""Split a German amount such as '"-1.234,56"' into [deposit, withdrawal].
 
+		Kept for the original's tests; the import itself reads amounts in
+		statement_formats.
+		"""
 		amount = parse_german_amount(amount.replace('"', ''))
 		if amount >= 0:
-			deposit = amount
-		else:
-			withdrawal = abs(amount)
+			return [amount, 0]
+		return [0, abs(amount)]
 
-		return [deposit, withdrawal]
 
 def run_import(docname):
 	"""Background job of start_import."""
@@ -606,7 +647,8 @@ def import_log_row(entry) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def save_import_template(template_name, mapping, header_columns=None):
+def save_import_template(template_name: str, mapping: str | dict,
+						 header_columns: str | list | None = None):
 	"""Save a column mapping as a template, or update the template of this name."""
 	if isinstance(header_columns, str):
 		header_columns = json.loads(header_columns)
@@ -624,14 +666,6 @@ def save_import_template(template_name, mapping, header_columns=None):
 	return doc.name
 
 
-
 def get_bank_account_data(IBAN):
-	party, party_type = '', ''
-	bank_account_exists = frappe.db.exists('Bank Account', {'iban': IBAN})
-	
-	if bank_account_exists:
-		bank_account_doc = frappe.get_doc('Bank Account', {'iban': IBAN})
-		party = bank_account_doc.party
-		party_type = bank_account_doc.party_type
-
-	return [party, party_type]
+	"""The party behind a counterparty IBAN, as (party, party_type)."""
+	return statement_import.party_for_iban(IBAN)

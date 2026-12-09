@@ -34,6 +34,15 @@ app_license = "AGPL-3.0-only"
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/kefiya/css/kefiya.css"
+
+# The collective bank fetch belongs to any page that shows accounts, not to
+# one of them, and a Workspace page loads no doctype scripts. So it is loaded
+# once for the whole desk. Every caller checks that kefiya.bank_refresh is
+# there before using it.
+#
+# Named as a bundle, not as a path: esbuild hashes the built file and records
+# it in assets.json, so a deploy actually reaches the browser. A plain
+# /assets/... path is served with a long cache and would not.
 app_include_js = "kefiya.bundle.js"
 
 # include js, css files in header of web template
@@ -142,6 +151,9 @@ else:
 doc_events = {
     "Bank Account": {
         "validate": "kefiya.utils.bank_account_controller.validate_unique_iban"  # noqa: E501
+    },
+    "Bank Transaction": {
+        "after_insert": "kefiya.utils.planned_payment.match_on_bank_transaction"  # noqa: E501
     }
 }
 
@@ -172,7 +184,33 @@ scheduler_events = {
         "*/20 * * * *": [
             "kefiya.kefiya.doctype.kefiya_schedule.kefiya_schedule.scheduled_import_fints_payments"  # noqa: E501
         ]
-    }
+    },
+    # One payment, one line in the forecast. Other apps write their lines at
+    # their own times; the ladder catches up with them every hour, and runs
+    # after every bank fetch anyway.
+    "hourly": [
+        # Open purchase orders first, so the ladder sees them in the same
+        # hour.
+        "kefiya.utils.order_forecast.refresh_purchase_order_lines",
+        "kefiya.utils.planned_payment.apply_stage_ladder",
+    ],
+    "daily": [
+        "kefiya.utils.planned_payment.expire_stale_planned_payments",
+        # Transfers whose due date we keep ourselves. They are presented, not
+        # sent: a credit transfer needs a TAN, and a pushTAN nobody answers
+        # would leave a challenge hanging instead of paying anybody.
+        "kefiya.utils.client.present_due_transfers",
+        # Statement documents for accounts that speak no FinTS. Does nothing
+        # at all while the document service is switched off, which is its
+        # state until someone configures one.
+        "kefiya.utils.document_service.fetch_statements_scheduled",
+        # PayPal has no FinTS: its movements come from PayPal's API, for
+        # every enabled Kefiya PayPal Account. Nothing while there is none.
+        "kefiya.utils.paypal.fetch_all_accounts",
+        # Standing orders kept here: their transfers go into the outgoing
+        # payments on their date, approved. Never sent from here.
+        "kefiya.utils.standing_order_execute.place_due_transfers",
+    ]
 }
 
 # Testing
@@ -185,6 +223,7 @@ scheduler_events = {
 #
 override_whitelisted_methods = {
     "erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.create_journal_entry_bts": "kefiya.overrides.bank_reconciliation_tool.bank_reconciliation_tool.custom_create_journal_entry_bts",
+    "erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.create_payment_entry_bts": "kefiya.overrides.bank_reconciliation_tool.bank_reconciliation_tool.custom_create_payment_entry_bts",
     "frappe.core.doctype.user.user.update_password": "kefiya.overrides.user.update_password"
 }
 #

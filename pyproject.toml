@@ -6,11 +6,13 @@ authors = [
 description = "FinTS Connector for ERPNext (Germany)"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
-    "fints==5.0.0b1",
+    # 5.0.1: CAMT statement asking for a TAN, VoP 3945 on an exact match,
+    # transport errors as FinTSConnectionError. Needs Python 3.11.
+    "fints==5.0.1",
     # mt-940 5.x puts the counterparty IBAN (?31) in front of applicant_name
     # unless the parser gets Options(applicant_iban=True), which fints doesn't
     # pass. Stay on the 4.x mapping (phamos/kefiya#48).
@@ -21,6 +23,9 @@ dependencies = [
 # 3.12 is the first that reads an SPDX license and license-files
 requires = ["flit_core >=3.12,<4"]
 build-backend = "flit_core.buildapi"
+
+[tool.flit.module]
+name = "kefiya"
 
 [tool.bench.frappe-dependencies]
 frappe = ">=15.0.0,<17.0.0"

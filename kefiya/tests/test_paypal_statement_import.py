@@ -25,7 +25,7 @@ BANK = "_Test PayPal"
 # Line 2 of the fixture in US dollars
 USD_ROW = (
     '"08.08.2026","10:00:00","PDT","Jane Roe","PayPal Express-Zahlung","Abgeschlossen","USD","25,00","-1,20",'
-    '"23,80","jane.roe@test.example","shop@muster-gmbh.example","0UV12345WX678901Y"' + ',""' * 27 + ',"Haben"\n'
+    '"23,80","jane.roe@test.example.com","shop@muster-gmbh.example.com","0UV12345WX678901Y"' + ',""' * 27 + ',"Haben"\n'
 )
 
 
@@ -173,7 +173,9 @@ class TestPaypalImport(FrappeTestCase):
     def transactions(self):
         return frappe.get_all(
             "Bank Transaction",
-            filters={"bank_account": self.bank_account, "docstatus": 1},
+            # Drafts, whatever submit_after_success says: in this fork
+            # submitting a booking is an approval, given at the document.
+            filters={"bank_account": self.bank_account, "docstatus": 0},
             fields=["transaction_id", "deposit", "withdrawal", "bank_party_name", "reference_number", "currency"],
         )
 
