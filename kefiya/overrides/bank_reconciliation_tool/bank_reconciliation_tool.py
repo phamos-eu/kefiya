@@ -10,33 +10,6 @@ from erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool 
     reconcile_vouchers,
 )
 
-
-def get_or_create_cost_center(cost_center_name: str, company: str) -> str:
-    """Return the name of the Cost Center called `cost_center_name` in `company`, creating it
-    under the company's default Cost Center if it does not exist yet."""
-    existing = frappe.db.get_value("Cost Center", {"cost_center_name": cost_center_name, "company": company}, "name")
-    if existing:
-        return existing
-
-    default_cost_center = frappe.get_cached_value("Company", company, "cost_center")
-    if default_cost_center and frappe.db.get_value("Cost Center", default_cost_center, "is_group"):
-        parent = default_cost_center
-    else:
-        parent = frappe.db.get_value("Cost Center", {"company": company, "is_group": 1}, "name", order_by="lft")
-    if not parent:
-        frappe.throw(_("No parent Cost Center found for company {0}.").format(company))
-
-    doc = frappe.get_doc({
-        "doctype": "Cost Center",
-        "cost_center_name": cost_center_name,
-        "company": company,
-        "parent_cost_center": parent,
-        "is_group": 0,
-    })
-    doc.insert(ignore_permissions=True)
-    return doc.name
-
-
 @frappe.whitelist()
 def custom_create_journal_entry_bts(
     bank_transaction_name,
@@ -52,14 +25,10 @@ def custom_create_journal_entry_bts(
     allow_edit=None,
 ):
     # Create a new journal entry based on the bank transaction
-    bt_fields = ["name", "deposit", "withdrawal", "bank_account", "currency"]
-    bt_meta = frappe.get_meta("Bank Transaction")
-    if bt_meta.has_field("cost_center"):
-        bt_fields.append("cost_center")
     bank_transaction = frappe.db.get_values(
         "Bank Transaction",
         bank_transaction_name,
-        fieldname=bt_fields,
+        fieldname=["name", "deposit", "withdrawal", "bank_account", "currency"],
         as_dict=True,
     )[0]
     company_account = frappe.get_value("Bank Account", bank_transaction.bank_account, "account")
@@ -73,10 +42,6 @@ def custom_create_journal_entry_bts(
             )
 
     company = frappe.get_value("Account", company_account, "company")
-    cost_center = bank_transaction.get("cost_center")
-    if cost_center and frappe.db.get_single_value("Kefiya Settings", "auto_create_cost_center"):
-        cost_center = get_or_create_cost_center(cost_center, company)
-    cost_center = cost_center or get_default_cost_center(company)
     company_default_currency = frappe.get_cached_value("Company", company, "default_currency")
     company_account_currency = frappe.get_cached_value("Account", company_account, "account_currency")
     second_account_currency = frappe.get_cached_value("Account", second_account, "account_currency")
@@ -98,7 +63,7 @@ def custom_create_journal_entry_bts(
         "debit_in_account_currency": bank_transaction.withdrawal,
         "party_type": party_type,
         "party": party,
-        "cost_center": cost_center,
+        "cost_center": get_default_cost_center(company),
     }
 
 
@@ -109,7 +74,7 @@ def custom_create_journal_entry_bts(
         "debit_in_account_currency": bank_transaction.deposit,
         "party_type": party_type,
         "party": party,
-        "cost_center": cost_center,
+        "cost_center": get_default_cost_center(company),
     }
 
     company_account_dict = {
@@ -118,7 +83,7 @@ def custom_create_journal_entry_bts(
         "bank_account": bank_transaction.bank_account,
         "credit_in_account_currency": bank_transaction.withdrawal,
         "debit_in_account_currency": bank_transaction.deposit,
-        "cost_center": cost_center,
+        "cost_center": get_default_cost_center(company),
     }
 
     # convert transaction amount to company currency
@@ -204,7 +169,7 @@ def custom_create_journal_entry_bts(
             "account_currency": additional_account_currency,
             "credit_in_account_currency": bank_transaction.deposit,
             "debit_in_account_currency": bank_transaction.withdrawal,
-            "cost_center": cost_center,
+            "cost_center": get_default_cost_center(company),
         }
     
     accounts.append(additional_account_dict)
