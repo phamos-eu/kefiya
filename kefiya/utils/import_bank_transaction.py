@@ -138,8 +138,6 @@ class ImportBankTransaction:
                     'bank_party_name': applicant_name,
                     'bank_party_account_number': bank_party_account_number,
                     'bank_party_iban': applicant_iban,
-                    # No cost center concept in FinTS/CAMT data; fall back to the company's default
-                    'cost_center': frappe.get_cached_value("Company", self.kefiya_login.company, "cost_center"),
                     'docstatus': 1
                 })
                 bank_transaction.insert()
@@ -281,8 +279,6 @@ class ImportBankTransaction:
                     'bank_party_name': applicant_name,
                     'bank_party_account_number': bank_party_account_number,
                     'bank_party_iban': applicant_iban,
-                    # No cost center concept in FinTS/CAMT data; fall back to the company's default
-                    'cost_center': frappe.get_cached_value("Company", self.kefiya_login.company, "cost_center"),
                     'docstatus': 1
                 })
                 bank_transaction.insert()
