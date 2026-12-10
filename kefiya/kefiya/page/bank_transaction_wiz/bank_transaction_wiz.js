@@ -210,6 +210,7 @@ kefiya.tools.AssignWizardTool = class AssignWizardTool extends (
 				"due_date",
 				"currency",
 				"paid_amount",
+				"company",
 			];
 		} else if (this.kefiyaSettings.assign_against === 'Purchase Invoice'){
 			this.sort_by = "supplier";
@@ -223,6 +224,7 @@ kefiya.tools.AssignWizardTool = class AssignWizardTool extends (
 				"currency",
 				"paid_amount",
 				"bill_no",
+				"company",
 			];
 		} else if (this.kefiyaSettings.assign_against === 'Journal Entry'){
 			this.fields = [
@@ -251,6 +253,7 @@ kefiya.tools.AssignWizardTool = class AssignWizardTool extends (
 				"currency",
 				"paid_amount",
 				"bill_no",
+				"company",
 			];
 		}
 	}
@@ -321,9 +324,9 @@ kefiya.tools.AssignWizardTool = class AssignWizardTool extends (
 
 	}
 
-	get_row_call_args(party, optionValue, matchAgainst) {
+	get_row_call_args(party, optionValue, matchAgainst, company) {
 		let doctype, fields, filters, order_by;
-		
+
 		if (optionValue == "Payment Entry") {
 			doctype = "Payment Entry";
 			fields = [
@@ -336,25 +339,27 @@ kefiya.tools.AssignWizardTool = class AssignWizardTool extends (
 			filters = {
 				docstatus: 0,
 				party: party,
+				company: company,
 			};
 			order_by = "posting_date";
 		} else if (optionValue == "Bank Transaction") {
 			doctype = "Bank Transaction";
 			fields = [
-				"name", 
+				"name",
 				"party",
 				"party_type",
 				"bank_party_name",
-				"date", 
+				"date",
 				"deposit",
 				"withdrawal",
-				"unallocated_amount", 
+				"unallocated_amount",
 				"description"
 			];
-			
+
 			filters = {
 				docstatus: 1,
 				unallocated_amount: ["!=", 0],
+				company: company,
 				...(matchAgainst === "Sales Invoice" ? { party, deposit: [">", 0] } : {}),
 				...(matchAgainst === "Purchase Invoice" ? { party, withdrawal: [">", 0] } : {}),
 				...(matchAgainst === "Mastercard" ? { party, party_type: ["=", "Supplier"] } : {})
@@ -446,7 +451,7 @@ kefiya.tools.AssignWizardTool = class AssignWizardTool extends (
 				}
 	
 				const r = await frappe.call(
-					this.get_row_call_args(party_value, optionValue, matchAgainst)
+					this.get_row_call_args(party_value, optionValue, matchAgainst, value.company)
 				);
 	
 				// r.message - list of all payment entries
