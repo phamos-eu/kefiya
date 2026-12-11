@@ -84,31 +84,69 @@ def get_voucher_expense_account(payment_document, payment_entry, company_account
     reconciled voucher, excluding the company's own bank account."""
     if payment_document == "Payment Entry":
         # A Bank Transaction can be reconciled against a Payment Entry that was
-        # itself created to settle one or more Purchase Invoices (e.g. the
+        # itself created to settle one or more Purchase/Sales Invoices (e.g. the
         # Mastercard matching flow) - follow that reference to the real invoice.
-        purchase_invoices = frappe.get_all(
+        references = frappe.get_all(
             "Payment Entry Reference",
-            filters={"parent": payment_entry, "reference_doctype": "Purchase Invoice"},
-            pluck="reference_name",
+            filters={
+                "parent": payment_entry,
+                "reference_doctype": ["in", ["Purchase Invoice", "Sales Invoice"]],
+            },
+            fields=["reference_doctype", "reference_name"],
         )
         return next(
             (
                 account
-                for pi in purchase_invoices
-                if (account := get_voucher_expense_account("Purchase Invoice", pi, company_account))
+                for reference in references
+                if (
+                    account := get_voucher_expense_account(
+                        reference.reference_doctype, reference.reference_name, company_account
+                    )
+                )
             ),
             None,
         )
+
+    if payment_document == "Journal Entry":
+        # A refund Journal Entry for a credit note (e.g. a Purchase Invoice
+        # return) typically only carries the Bank and Payable/Receivable legs -
+        # the expense/income account lives on the original invoice. Follow that
+        # reference before falling back to the Journal Entry's own accounts.
+        references = frappe.get_all(
+            "Journal Entry Account",
+            filters={"parent": payment_entry, "reference_type": ["in", ["Purchase Invoice", "Sales Invoice"]]},
+            fields=["reference_type", "reference_name"],
+        )
+        account = next(
+            (
+                account
+                for reference in references
+                if (
+                    account := get_voucher_expense_account(
+                        reference.reference_type, reference.reference_name, company_account
+                    )
+                )
+            ),
+            None,
+        )
+        if account:
+            return account
+
+        accounts = frappe.get_all(
+            "Journal Entry Account",
+            filters={"parent": payment_entry, "party_type": ["in", ["", None]]},
+            pluck="account",
+        )
+        accounts = sorted({account for account in accounts if account and account != company_account})
+        return accounts[0] if accounts else None
 
     if payment_document == "Purchase Invoice":
         accounts = frappe.get_all(
             "Purchase Invoice Item", filters={"parent": payment_entry}, pluck="expense_account"
         )
-    elif payment_document == "Journal Entry":
+    elif payment_document == "Sales Invoice":
         accounts = frappe.get_all(
-            "Journal Entry Account",
-            filters={"parent": payment_entry, "party_type": ["in", ["", None]]},
-            pluck="account",
+            "Sales Invoice Item", filters={"parent": payment_entry}, pluck="income_account"
         )
     else:
         return None
@@ -142,6 +180,25 @@ def get_voucher_cost_center(payment_document, payment_entry):
         return frappe.db.get_value(payment_document, payment_entry, "cost_center")
 
     if payment_document == "Journal Entry":
+        # Prefer the Cost Center of the Purchase/Sales Invoice a Journal Entry
+        # row references (e.g. a credit note refund) over whatever Cost Center
+        # happens to be set on the Journal Entry's own Bank/Payable legs.
+        references = frappe.get_all(
+            "Journal Entry Account",
+            filters={"parent": payment_entry, "reference_type": ["in", ["Purchase Invoice", "Sales Invoice"]]},
+            fields=["reference_type", "reference_name"],
+        )
+        cost_center = next(
+            (
+                cost_center
+                for reference in references
+                if (cost_center := get_voucher_cost_center(reference.reference_type, reference.reference_name))
+            ),
+            None,
+        )
+        if cost_center:
+            return cost_center
+
         cost_centers = frappe.get_all(
             "Journal Entry Account", filters={"parent": payment_entry}, pluck="cost_center"
         )
