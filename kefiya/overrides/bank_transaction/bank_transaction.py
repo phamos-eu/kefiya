@@ -8,7 +8,19 @@ class CustomBankTransaction(BankTransaction):
 
     def before_update_after_submit(self):
         super().before_update_after_submit()
-        self.set_expense_account_and_party()
+        if self.reconciled_vouchers_changed():
+            self.set_expense_account_and_party()
+
+    def reconciled_vouchers_changed(self):
+        """Whether the set of reconciled vouchers changed in this save, as
+        opposed to e.g. a manual edit of expense_account/cost_center/party -
+        those must survive the save instead of being recomputed away."""
+        old_doc = self.get_doc_before_save()
+        if not old_doc:
+            return True
+        old_vouchers = {(pe.payment_document, pe.payment_entry) for pe in old_doc.payment_entries}
+        new_vouchers = {(pe.payment_document, pe.payment_entry) for pe in self.payment_entries}
+        return old_vouchers != new_vouchers
 
     def set_expense_account_and_party(self):
         """Derive the Expense Account (and, for Journal Entries, backfill the
