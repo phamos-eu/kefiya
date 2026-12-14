@@ -317,11 +317,15 @@ def create_journal_entry_bts(
 	party_type: str | None = None,
 	party: str | None = None,
 	cost_center: str | None = None,
+	account: str | None = None,
 ):
 	"""Wrap ERPNext's create_journal_entry_bts to let the client manually set a Cost
-	Center, applied to every row of the resulting Journal Entry and to the Bank
-	Transaction itself (ERPNext's own version always defaults to the company's
-	Cost Center and has no parameter for this)."""
+	Center and an Expense/Income Account, neither of which ERPNext's own version has
+	a parameter for: it always defaults the Cost Center to the company's, and its
+	resulting Journal Entry only ever books the Party and Bank Account rows - there is
+	no Expense/Income Account row to derive one from. The Bank Transaction Wizard's
+	"Create Journal Entry" dialog asks the user for both, so apply them directly to
+	the Bank Transaction once reconciled."""
 	from erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool import (
 		create_journal_entry_bts as erpnext_create_journal_entry_bts,
 	)
@@ -346,6 +350,11 @@ def create_journal_entry_bts(
 		for journal_entry in journal_entries:
 			frappe.db.set_value("Journal Entry Account", {"parent": journal_entry}, "cost_center", cost_center)
 		frappe.db.set_value("Bank Transaction", bank_transaction_name, "cost_center", cost_center)
+
+	if account:
+		frappe.db.set_value("Bank Transaction", bank_transaction_name, "expense_account", account)
+
+	if cost_center or account:
 		transaction.reload()
 
 	return transaction
