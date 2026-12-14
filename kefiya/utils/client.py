@@ -255,8 +255,13 @@ def create_payment_entry(bank_transaction_name, invoice_name, match_against):
         bank_transaction = frappe.get_doc("Bank Transaction", bank_transaction_name)
         invoice_doc = frappe.get_doc(match_against, invoice_name)
 
+        # Bank Transaction.unallocated_amount is always a positive magnitude,
+        # but a return/credit note invoice's outstanding_amount is negative -
+        # compare and allocate by magnitude, or a return's paid_amount ends
+        # up negative and Payment Entry rejects it outright ("Paid Amount
+        # must be greater than zero"), so nothing gets reconciled at all.
         unallocated_amount = bank_transaction.unallocated_amount
-        outstanding_amount = invoice_doc.outstanding_amount
+        outstanding_amount = abs(invoice_doc.outstanding_amount)
         diff = frappe.format(abs(unallocated_amount - outstanding_amount), "Currency")
         paid_amount = outstanding_amount
 
@@ -289,7 +294,11 @@ def create_payment_entry(bank_transaction_name, invoice_name, match_against):
                 payment_entry.paid_from = gl_account
 
         for reference in payment_entry.references:
-            reference.allocated_amount = paid_amount
+            # A return invoice's reference row keeps a negative
+            # outstanding_amount (ERPNext's own convention) - match that
+            # sign, since paid_amount itself is always a positive magnitude.
+            sign = -1 if reference.outstanding_amount < 0 else 1
+            reference.allocated_amount = sign * paid_amount
 
         payment_entry.insert()
         payment_entry.submit()
