@@ -131,14 +131,15 @@ def counter_account_for(transaction: dict, counter_account: str, fee_account: st
 
 
 def make_bank_transaction(transaction: dict, bank_account: str, company: str, submit: bool) -> str:
-    from kefiya.kefiya.doctype.kefiya_bank_statement_import.kefiya_bank_statement_import import (
-        get_bank_account_data,
-    )
+    from kefiya.utils.import_bank_transaction import ImportBankTransaction
 
-    party, party_type = (
-        get_bank_account_data(transaction["party_iban"]) if transaction.get("party_iban") else ("", "")
-    )
     amount = transaction["amount"]
+    party, party_type, party_account_number = ImportBankTransaction.get_bank_account_data(
+        transaction.get("party_iban"),
+        applicant_name=transaction["party_name"],
+        direction_party_type="Customer" if amount > 0 else "Supplier",
+        purpose=transaction["description"],
+    )
     doc = frappe.new_doc(BANK_TRANSACTION)
     doc.update({
         "date": transaction["date"],
@@ -155,6 +156,8 @@ def make_bank_transaction(transaction: dict, bank_account: str, company: str, su
         "transaction_id": transaction["transaction_id"],
     })
     meta = frappe.get_meta(BANK_TRANSACTION)
+    if party_account_number and meta.has_field("bank_party_account_number"):
+        doc.set("bank_party_account_number", party_account_number)
     for key, fieldname in (("party_account_number", "bank_party_account_number"), ("transaction_type", "transaction_type")):
         if transaction.get(key) and meta.has_field(fieldname):
             doc.set(fieldname, transaction[key])
