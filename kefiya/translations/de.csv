@@ -1102,3 +1102,10 @@ Running,Läuft,Kefiya Standing Order
 Savings,Tagesgeld / Sparen,Kefiya Login
 Transactions,Umsätze,Kefiya Fetch Log
 Transfer,Überweisung,Kefiya Transfer
+Fetch bookings after sending,Umsätze nach dem Versand abrufen
+"After a transfer or instant transfer the bank accepted, the account's bookings and balance are fetched automatically -- once the series of sends on that bank access is over. Never asks for a TAN: where the bank wants one, the fetch is skipped and noted on the login.","Nach einer Überweisung oder Echtzeitüberweisung, die die Bank angenommen hat, werden Umsätze und Saldo des Kontos automatisch abgerufen – sobald die Reihe der Aufträge auf diesem Bankzugang abgearbeitet ist. Fragt nie nach einer TAN: verlangt die Bank eine, entfällt der Abruf und wird am Zugang vermerkt."
+Wait after the last send (minutes),Wartezeit nach dem letzten Versand (Minuten)
+Each further send on the same account starts this wait again.,Jeder weitere Versand auf demselben Konto startet die Wartezeit neu.
+Fetch at the latest after the first send (minutes),Abruf spätestens nach dem ersten Versand (Minuten)
+"Ceiling for a long series of sends: by then the fetch happens even if sends keep coming.","Obergrenze für lange Versandserien: spätestens dann wird abgerufen, auch wenn weitere Aufträge folgen."
+"Fetch after sending skipped: the bank wants a TAN for it. The bookings come with the next fetch by hand or by schedule.","Abruf nach dem Versand übersprungen: die Bank verlangt dafür eine TAN. Die Umsätze kommen mit dem nächsten Abruf von Hand oder nach Plan."

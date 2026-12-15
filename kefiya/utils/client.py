@@ -1274,7 +1274,7 @@ def submit_payment_request_via_fints(payment_request_name, user_scope, confirmed
     interactive = {"docname": user_scope, "enabled": True}
     try:
         controller = FinTSController(kefiya_login, interactive)
-        return controller.submit_sepa_transfer(
+        result = controller.submit_sepa_transfer(
             xml_content, instant_payment=instant_payment,
             payment_reference=payment_request_name)
     except Exception:
@@ -1282,6 +1282,11 @@ def submit_payment_request_via_fints(payment_request_name, user_scope, confirmed
         # the audit log + bank statement remain the source of truth.
         frappe.cache().delete_value(lock_key)
         raise
+    if (result or {}).get("status") == "submitted":
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent(kefiya_login)
+    return result
 
 
 @frappe.whitelist()
@@ -1446,6 +1451,14 @@ def _mark_sent(docs, result, scheduled):
         # with a typed TAN after the payee check kept "payee check open".
         if doc.get("vop_pending"):
             doc.db_set("vop_pending", 0)
+
+    # Money that left now shows up in the bookings in a few minutes: note
+    # the accounts for a delayed fetch (followup_fetch). Not for a dated
+    # order -- its money moves on its execution date.
+    if not scheduled:
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent_for(docs)
 
 
 def _parked_is_not_failed(doc):
@@ -2437,6 +2450,12 @@ def send_transfer_tan(kefiya_login, tan, user_scope, transfer_names=None):
     if docs:
         _mark_sent(docs, {"bank_said": _what_the_bank_said_to_the_tan(
             controller)}, _bank_holds_the_date(docs[0]))
+    else:
+        # Released without a Kefiya Transfer behind it -- a Payment Request
+        # sent directly. Its money left all the same.
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent(kefiya_login)
     return {"status": "submitted", "sent": [d.name for d in docs]}
 
 

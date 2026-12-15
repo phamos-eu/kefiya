@@ -26,7 +26,10 @@
   "default_send_mode",
   "self_approval_up_to",
   "self_approval_roles",
-  "pause_standing_orders"
+  "pause_standing_orders",
+  "followup_fetch_enabled",
+  "followup_fetch_wait_minutes",
+  "followup_fetch_max_minutes"
  ],
  "fields": [
   {
@@ -166,6 +169,31 @@
    "description": "Ticked: standing orders kept here (execution \"System\") place no transfers. Unticked, each one goes into the outgoing payments on its date, approved, for somebody to send with a TAN."
   },
   {
+   "default": "1",
+   "fieldname": "followup_fetch_enabled",
+   "fieldtype": "Check",
+   "label": "Fetch bookings after sending",
+   "description": "After a transfer or instant transfer the bank accepted, the account's bookings and balance are fetched automatically -- once the series of sends on that bank access is over. Never asks for a TAN: where the bank wants one, the fetch is skipped and noted on the login."
+  },
+  {
+   "default": "3",
+   "depends_on": "followup_fetch_enabled",
+   "fieldname": "followup_fetch_wait_minutes",
+   "fieldtype": "Int",
+   "non_negative": 1,
+   "label": "Wait after the last send (minutes)",
+   "description": "Each further send on the same account starts this wait again."
+  },
+  {
+   "default": "15",
+   "depends_on": "followup_fetch_enabled",
+   "fieldname": "followup_fetch_max_minutes",
+   "fieldtype": "Int",
+   "non_negative": 1,
+   "label": "Fetch at the latest after the first send (minutes)",
+   "description": "Ceiling for a long series of sends: by then the fetch happens even if sends keep coming."
+  },
+  {
    "fieldname": "section_break_iban",
    "fieldtype": "Section Break",
    "label": "Bank Account"
@@ -181,7 +209,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-31 18:00:00.000000",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Settings",

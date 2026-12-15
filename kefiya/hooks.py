@@ -183,7 +183,13 @@ scheduler_events = {
     "cron": {
         "*/20 * * * *": [
             "kefiya.kefiya.doctype.kefiya_schedule.kefiya_schedule.scheduled_import_fints_payments"  # noqa: E501
-        ]
+        ],
+        # Bookings and balance a few minutes after a transfer went out,
+        # once the series of sends on that access is over. One HGETALL
+        # when nothing is noted.
+        "* * * * *": [
+            "kefiya.utils.followup_fetch.run_due",
+        ],
     },
     # One payment, one line in the forecast. Other apps write their lines at
     # their own times; the ladder catches up with them every hour, and runs
