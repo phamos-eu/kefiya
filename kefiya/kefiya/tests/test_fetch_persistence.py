@@ -247,7 +247,10 @@ class TestStatementsAreDownloaded(unittest.TestCase):
 
     def test_the_documents_themselves_are_fetched(self):
         source = self._source()
-        self.assertIn("controller.get_fints_statement(", source)
+        self.assertIn("_fetch_statement(controller, number, year, mode)",
+                      source)
+        helper = inspect.getsource(fetch_persistence._fetch_statement)
+        self.assertIn("controller.get_fints_statement(", helper)
 
     def test_it_does_not_download_the_same_one_twice(self):
         """Recognised by account, year and number BEFORE the download -- not

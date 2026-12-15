@@ -212,6 +212,7 @@ def recent_documents(limit: int | str = 20, unread_only: int | str | bool = 0,
 
     :param bank_accounts: optional list (or JSON list) to narrow to
     """
+    frappe.has_permission(DOCTYPE, ptype="read", throw=True)
     filters = {}
     if cint(unread_only):
         filters["read_on"] = ("is", "not set")
@@ -228,6 +229,7 @@ def recent_documents(limit: int | str = 20, unread_only: int | str | bool = 0,
 @frappe.whitelist()
 def unread_counts():
     """{bank_account: (unread, total)} for every account with documents."""
+    frappe.has_permission(DOCTYPE, ptype="read", throw=True)
     rows = frappe.get_list(
         DOCTYPE,
         fields=["bank_account", "count(name) as total",
