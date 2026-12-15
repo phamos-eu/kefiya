@@ -251,7 +251,7 @@ def mark_read(name):
 
 
 # --------------------------------------------------------------------------
-# Taking over what was filed before (patch v0_5.bank_documents_from_files)
+# Taking over what was filed before -- plan first, then execute
 # --------------------------------------------------------------------------
 
 def parse_statement_file_name(name):
@@ -342,6 +342,22 @@ def take_over_statement_files(dry_run=True):
             "attached_to_field": "file",
         }, update_modified=False)
     return result
+
+
+@frappe.whitelist()
+def take_over_statement_files_run(execute=0):
+    """Plan (default) or execute the take-over, for a System Manager.
+
+    A backfill: it writes records and re-attaches files, so it is not a
+    patch that runs by itself on migrate. The plan says how many records it
+    would create and how many duplicates stay behind; execute=1 does it.
+    Run again, it finds every statement on file and creates nothing.
+    """
+    frappe.only_for("System Manager")
+    result = take_over_statement_files(dry_run=not cint(execute))
+    return {"executed": bool(cint(execute)), "records": result["records"],
+            "duplicates": len(result["duplicates"]),
+            "skipped": len(result["skipped"])}
 
 
 @frappe.whitelist()
