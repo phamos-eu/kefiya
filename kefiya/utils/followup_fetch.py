@@ -59,13 +59,14 @@ RELEASE_OPEN_SECONDS = 15 * 60
 
 def settings():
     """(enabled, wait_seconds, max_seconds) from Kefiya Settings."""
-    try:
-        values = frappe.db.get_value(
-            "Kefiya Settings", "Kefiya Settings",
-            ["followup_fetch_enabled", "followup_fetch_wait_minutes",
-             "followup_fetch_max_minutes"], as_dict=True) or {}
-    except Exception:
-        values = {}
+    values = {}
+    for field in ("followup_fetch_enabled", "followup_fetch_wait_minutes",
+                  "followup_fetch_max_minutes"):
+        try:
+            values[field] = frappe.db.get_single_value(
+                "Kefiya Settings", field)
+        except Exception:
+            values[field] = None
     enabled = values.get("followup_fetch_enabled")
     enabled = True if enabled is None else bool(cint(enabled))
     wait = cint(values.get("followup_fetch_wait_minutes")) \

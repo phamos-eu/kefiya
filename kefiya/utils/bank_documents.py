@@ -189,7 +189,8 @@ _LIST_FIELDS = ["name", "bank_account", "document_kind", "title", "source",
 
 
 @frappe.whitelist()
-def documents_for_account(bank_account, limit=50, start=0):
+def documents_for_account(bank_account: str, limit: int | str = 50,
+                          start: int | str = 0):
     """The documents of one bank account, newest first."""
     frappe.has_permission("Bank Account", ptype="read", doc=bank_account,
                           throw=True)
@@ -205,7 +206,8 @@ def documents_for_account(bank_account, limit=50, start=0):
 
 
 @frappe.whitelist()
-def recent_documents(limit=20, unread_only=0, bank_accounts=None):
+def recent_documents(limit: int | str = 20, unread_only: int | str | bool = 0,
+                     bank_accounts: str | list | None = None):
     """The newest documents over all accounts the user may read.
 
     :param bank_accounts: optional list (or JSON list) to narrow to
@@ -239,7 +241,7 @@ def unread_counts():
 
 
 @frappe.whitelist()
-def mark_read(name):
+def mark_read(name: str):
     """Note that somebody opened the document -- the first opening only."""
     doc = frappe.get_doc(DOCTYPE, name)
     doc.check_permission("read")
@@ -345,7 +347,7 @@ def take_over_statement_files(dry_run=True):
 
 
 @frappe.whitelist()
-def take_over_statement_files_run(execute=0):
+def take_over_statement_files_run(execute: int | str | bool = 0):
     """Plan (default) or execute the take-over, for a System Manager.
 
     A backfill: it writes records and re-attaches files, so it is not a
@@ -375,7 +377,7 @@ def duplicate_statement_files():
 
 
 @frappe.whitelist()
-def delete_duplicate_statement_files(confirmed=0):
+def delete_duplicate_statement_files(confirmed: int | str | bool = 0):
     """Delete the duplicates -- only on an explicit confirmation.
 
     Each one is a second copy of a statement that has its record and file.

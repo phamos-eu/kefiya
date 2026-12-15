@@ -66,6 +66,7 @@ def _fake_frappe(cache, settings=None, logins=None):
 
     frappe.db = types.SimpleNamespace(
         get_value=get_value,
+        get_single_value=lambda doctype, field: (settings or {}).get(field),
         exists=lambda doctype, name: name in logins)
     frappe.get_all = lambda doctype, filters=None, pluck=None: [
         n for n, r in logins.items()

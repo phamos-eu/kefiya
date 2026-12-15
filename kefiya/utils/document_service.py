@@ -290,7 +290,7 @@ def _statement_name(entry, index):
 
 
 @frappe.whitelist()
-def fetch_statements(dry_run=1):
+def fetch_statements(dry_run: int | str | bool = 1):
     """Fetch the statements for every configured account.
 
     :param dry_run: 1 = report what would be filed, attach nothing

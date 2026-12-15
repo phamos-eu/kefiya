@@ -658,8 +658,10 @@ def ingest(bank_account, entries, profile=None, charges_are_positive=None,
 
 
 @frappe.whitelist()
-def attach_statement(bank_account, filename, content_base64, period=None,
-                     external_id=None, source="Upload"):
+def attach_statement(bank_account: str, filename: str, content_base64: str,
+                     period: str | None = None,
+                     external_id: str | None = None,
+                     source: str = "Upload"):
     """File a statement document that came from outside FinTS.
 
     The PSD2 account information route delivers bookings and balances and no

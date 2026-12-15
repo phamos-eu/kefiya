@@ -1203,7 +1203,9 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
 
 
 @frappe.whitelist()
-def submit_payment_request_via_fints(payment_request_name, user_scope, confirmed=0, instant_payment=0):
+def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
+                                      confirmed: int | str | bool = 0,
+                                      instant_payment: int | str | bool = 0):
     """Prepare a SEPA credit transfer (pain.001) for an Outward Payment Request
     and submit it directly via FinTS -- no manual file upload.
 
@@ -2391,7 +2393,8 @@ def _release_result(result, names):
 
 
 @frappe.whitelist()
-def send_transfer_tan(kefiya_login, tan, user_scope, transfer_names=None):
+def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
+                      transfer_names: str | list | None = None):
     """Continue a pending SEPA transfer: answer the parked challenge.
 
     Reuses the controller's stored-TAN resume mechanism (the pending transfer
