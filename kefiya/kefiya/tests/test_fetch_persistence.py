@@ -250,14 +250,25 @@ class TestStatementsAreDownloaded(unittest.TestCase):
         self.assertIn("controller.get_fints_statement(", source)
 
     def test_it_does_not_download_the_same_one_twice(self):
+        """Recognised by account, year and number BEFORE the download -- not
+        by a file name (15.12.2026: 606 files for about 60 statements)."""
         source = self._source()
-        self.assertIn('frappe.db.exists("File"', source)
+        self.assertIn("bank_documents.document_key(", source)
+        self.assertIn("bank_documents.find(key)", source)
+        self.assertLess(source.index("bank_documents.find(key)"),
+                        source.index("_fetch_statement(controller"))
 
-    def test_they_are_attached_to_the_bank_account(self):
+    def test_they_are_filed_for_the_bank_account(self):
         """A statement documents an account, not a credential record."""
         source = self._source()
-        self.assertIn('"attached_to_doctype": "Bank Account"', source)
-        self.assertNotIn('"attached_to_doctype": "Kefiya Login"', source)
+        self.assertIn("bank_documents.store(", source)
+        self.assertIn('"Kefiya Login", kefiya_login, "bank_account"', source)
+
+    def test_without_overview_it_asks_for_the_next_one(self):
+        """Sparkassen offer HKEKA without HKKAU (measured 15.12.2026)."""
+        source = self._source()
+        self.assertIn('[(None, None, "next")] * limit', source)
+        self.assertIn('if mode == "next":', source)
 
     def test_the_field_names_match_the_fints_segment(self):
         """HIKAU calls them statement_number and year."""
@@ -268,13 +279,12 @@ class TestStatementsAreDownloaded(unittest.TestCase):
         """FinTS allows MT940 and ISO 8583 besides PDF."""
         source = inspect.getsource(fetch_persistence._statement_suffix)
         self.assertIn("statement_format", source)
-        self.assertIn(".sta", source)
-        self.assertIn('b"%PDF-"', source)
+        self.assertIn("bank_documents.suffix_for(", source)
 
     def test_a_first_run_cannot_pull_years_of_pdfs(self):
         source = self._source()
         self.assertIn("limit", source)
-        self.assertIn("entries[:limit]", source)
+        self.assertIn("wanted[:limit]", source)
 
 
 class TestCreditCardTransactionsAreBooked(unittest.TestCase):

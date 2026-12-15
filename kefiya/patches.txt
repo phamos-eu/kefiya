@@ -8,3 +8,4 @@ kefiya.patches.v0_5.standing_order_into_the_app
 
 [post_model_sync]
 kefiya.patches.v0_5.planned_payment_field_names
+kefiya.patches.v0_6.bank_documents_from_files

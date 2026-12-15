@@ -1138,7 +1138,19 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
     #    fetched separately.
     def _fetch_statements():
         controller = FetchCtl(kefiya_login)
-        listing = controller.get_fints_statements()
+        try:
+            listing = controller.get_fints_statements()
+        except Exception as exc:
+            # No overview (HKKAU) is not the same as no statements: the
+            # Sparkassen measured here hand them out by HKEKA alone. The
+            # download asks for "the next one" then, and that answer -- not
+            # the missing overview -- decides whether the account offers
+            # statements at all.
+            from fints.exceptions import FinTSUnsupportedOperation
+
+            if not isinstance(exc, FinTSUnsupportedOperation):
+                raise
+            listing = []
         return fetch_persistence.download_statements(
             controller, kefiya_login,
             listing if isinstance(listing, list) else [])

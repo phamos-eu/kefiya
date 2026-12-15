@@ -468,24 +468,36 @@ def store_credit_card_transactions(kefiya_login, entries):
 def download_statements(controller, kefiya_login, listing, limit=3):
     """Download the statement documents themselves, not just their names.
 
-    The list from HKEKA only says which statements exist; each one has to be
-    fetched separately. They are attached to the BANK ACCOUNT as private files,
-    not to the Kefiya Login: a statement documents a bank account, and that is
-    where anyone looking for it expects it -- the login is a credential record.
-    Named by year and number so a repeated fetch recognises what it already has
-    and does not download it twice.
+    Each statement becomes one Kefiya Bank Document, recognised again by
+    bank account, year and number (bank_documents.document_key) -- not by its
+    file: banks render the PDF anew on every request, and the file-name check
+    this used to do never matched (15.12.2026: 606 files for about 60
+    statements). A statement already on file is skipped before it is
+    downloaded, so the backlog of a long list is worked off over the next
+    runs and costs nothing once it is in.
+
+    Two ways to ask, depending on what the bank offers:
+
+    * With an overview (HKKAU), as the Volksbanks give it: the list names
+      every statement; each one not yet on file is fetched by number.
+    * Without one, as the Sparkassen measured here give it (HKEKA allowed,
+      HKKAU absent): HKEKA without number hands out the next statement not
+      yet collected. Asked again until the bank has nothing new -- or sends
+      one we already have, which is where a bank that waits for a receipt
+      (HKKAA) would keep repeating itself. None of the banks measured asks
+      for a receipt where it offers no overview, so none is sent.
 
     :param controller: an initialised FinTSController (reuses the open dialog)
-    :param limit: newest N statements per run -- a first fetch can otherwise
-        pull years of PDFs in one request, and each one is a separate command
-        on the bank dialog. Deliberately small: the backlog is worked off over
-        the next few runs rather than in one long request.
-    :return: {"available": int, "downloaded": int, "already_present": int}
+    :param listing: the HKKAU answer, or an empty list where there is none
+    :param limit: new statements per run -- each one is a separate command on
+        the bank dialog. Deliberately small.
+    :return: {"available", "downloaded", "already_present", ...}
     """
+    from kefiya.utils import bank_documents
+
     entries = [_as_dict(e) for e in (listing or [])]
-    result = {"available": len(entries), "downloaded": 0, "already_present": 0}
-    if not entries:
-        return result
+    result = {"available": len(entries), "downloaded": 0,
+              "already_present": 0, "pending": 0}
 
     bank_account = frappe.db.get_value(
         "Kefiya Login", kefiya_login, "bank_account")
@@ -493,28 +505,40 @@ def download_statements(controller, kefiya_login, listing, limit=3):
         result["reason"] = _("no bank account linked")
         return result
 
-    for entry in entries[:limit]:
-        # HIKAU names them statement_number / year -- checked against the
-        # installed python-fints, not guessed.
-        number = _first(entry, ("statement_number", "number", "Number"))
-        year = _first(entry, ("year", "Year", "statement_year"))
-        if number is None:
-            continue
+    if entries:
+        wanted = []
+        for entry in entries:
+            # HIKAU names them statement_number / year -- checked against the
+            # installed python-fints, not guessed.
+            number = _first(entry, ("statement_number", "number", "Number"))
+            year = _first(entry, ("year", "Year", "statement_year"))
+            if number is None:
+                continue
+            if _first(entry, ("collection_possible",), True) is False:
+                continue
+            key = bank_documents.document_key(
+                bank_account, bank_documents.KIND_STATEMENT,
+                year=year, number=number)
+            if bank_documents.find(key):
+                result["already_present"] += 1
+                continue
+            wanted.append((number, year))
+        result["pending"] = max(len(wanted) - limit, 0)
+        requests = [(n, y, None) for n, y in wanted[:limit]]
+    else:
+        # Without an overview: "the next one", as often as the limit allows.
+        requests = [(None, None, "next")] * limit
 
-        filename = "Kontoauszug-{0}-{1}".format(year or "0000", number)
-        if frappe.db.exists("File", {
-            "attached_to_doctype": "Bank Account",
-            "attached_to_name": bank_account,
-            "file_name": filename,
-        }):
-            result["already_present"] += 1
-            continue
-
+    for number, year, mode in requests:
         try:
-            content = controller.get_fints_statement(number=number, year=year)
+            content = _fetch_statement(controller, number, year, mode)
         except Exception as exc:
+            if _is_unsupported(exc):
+                # Neither overview nor statement: the caller records the
+                # account as one that does not offer statements.
+                raise
             # Stop at the first failure instead of asking for the remaining
-            # eleven. Every statement rides the same dialog, so once it is
+            # ones. Every statement rides the same dialog, so once it is
             # broken each further request fails the same way -- one bad login
             # produced 59 identical Error Log entries that way, from five
             # accounts. One entry per login says the same thing.
@@ -537,47 +561,114 @@ def download_statements(controller, kefiya_login, listing, limit=3):
                 )
             break
 
+        if _wants_a_tan(content):
+            # Nobody is asked from here: the read is given up and noted, the
+            # same as every other unattended read.
+            try:
+                controller._note_read_release(content, "statements")
+            except Exception:
+                pass
+            result["reason"] = _("the bank wants a TAN for the statements")
+            break
+
         payload = _statement_payload(content)
         if not payload:
-            continue
+            # "Nothing (more) to collect" -- the normal end without overview.
+            break
 
-        # A statement is not necessarily a PDF: FinTS StatementFormat allows
-        # MT940 and ISO 8583 too, and a .pdf ending on an MT940 file would just
-        # fail to open.
-        filename = filename + _statement_suffix(content, payload)
-
+        meta = _statement_meta(_as_dict(content))
         try:
-            frappe.get_doc({
-                "doctype": "File",
-                "file_name": filename,
-                "attached_to_doctype": "Bank Account",
-                "attached_to_name": bank_account,
-                "is_private": 1,
-                "content": payload,
-            }).insert(ignore_permissions=True)
-            result["downloaded"] += 1
+            stored = bank_documents.store(
+                bank_account, payload,
+                kind=bank_documents.KIND_STATEMENT, source="FinTS",
+                year=meta.get("year") or year,
+                number=meta.get("number") or number,
+                period_from=meta.get("period_from"),
+                period_to=meta.get("period_to"),
+                document_date=meta.get("date_created"),
+                declared_format=meta.get("format"),
+                kefiya_login=kefiya_login)
         except Exception:
             frappe.log_error(
-                title="Kefiya: could not attach a statement",
+                title="Kefiya: could not file a statement",
                 message=frappe.get_traceback(),
                 reference_doctype="Kefiya Login",
                 reference_name=kefiya_login,
             )
+            break
+
+        if stored.get("stored"):
+            result["downloaded"] += 1
+        else:
+            result["already_present"] += 1
+            if mode == "next":
+                # The bank repeats itself: everything new is in.
+                break
 
     return result
 
 
+def _fetch_statement(controller, number, year, mode):
+    """One HKEKA. Without an overview a PDF is asked for by name; a bank that
+    cannot render one is asked once more in its own format."""
+    if mode != "next":
+        return controller.get_fints_statement(number=number, year=year)
+    try:
+        from fints.formals import StatementFormat
+        pdf = StatementFormat.PDF
+    except Exception:
+        pdf = None
+    if pdf is None:
+        return controller.get_fints_statement(number=None, year=None)
+    try:
+        return controller.get_fints_statement(
+            number=None, year=None, file_format=pdf)
+    except Exception as exc:
+        from kefiya.utils.client import _is_refused_by_the_bank
+
+        if not _is_refused_by_the_bank(exc):
+            raise
+        return controller.get_fints_statement(number=None, year=None)
+
+
+def _is_unsupported(exc):
+    try:
+        from fints.exceptions import FinTSUnsupportedOperation
+    except Exception:
+        return False
+    return isinstance(exc, FinTSUnsupportedOperation)
+
+
+def _wants_a_tan(content):
+    try:
+        from fints.client import NeedTANResponse
+    except Exception:
+        return False
+    return isinstance(content, NeedTANResponse)
+
+
+def _statement_meta(data):
+    """What HIEKA says about the document. Version 5 names year and number;
+    every version names the period."""
+    period = data.get("statement_period")
+    period = _as_dict(period) if period is not None else {}
+    fmt = data.get("statement_format")
+    return {
+        "year": data.get("statement_year"),
+        "number": data.get("statement_number"),
+        "period_from": period.get("start_date"),
+        "period_to": period.get("end_date"),
+        "date_created": data.get("date_created"),
+        "format": str(fmt) if fmt is not None else None,
+    }
+
+
 def _statement_suffix(content, payload):
     """Pick the file ending from what the bank actually sent."""
-    fmt = str(_first(_as_dict(content), ("statement_format",), "")).upper()
-    if "PDF" in fmt:
-        return ".pdf"
-    if "MT_940" in fmt or "MT940" in fmt:
-        return ".sta"
-    # No usable format field: trust the payload itself.
-    if isinstance(payload, bytes) and payload[:5] == b"%PDF-":
-        return ".pdf"
-    return ".txt"
+    from kefiya.utils import bank_documents
+
+    return bank_documents.suffix_for(
+        payload, _first(_as_dict(content), ("statement_format",), ""))
 
 
 def _statement_payload(content):

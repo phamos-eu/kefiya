@@ -42,7 +42,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, now_datetime, today
 
-from kefiya.utils import statement_import
+from kefiya.utils import bank_documents, statement_import
 
 SETTINGS = "Kefiya Document Service"
 
@@ -335,10 +335,9 @@ def fetch_statements(dry_run=1):
                     continue
 
                 filename = _statement_name(entry, index)
-                if frappe.db.exists("File", {
-                        "attached_to_doctype": "Bank Account",
-                        "attached_to_name": row.bank_account,
-                        "file_name": filename}):
+                if bank_documents.find(bank_documents.document_key(
+                        row.bank_account, bank_documents.KIND_STATEMENT,
+                        external_id=_identity(entry, filename))):
                     entry_summary["already_present"] += 1
                     summary["already_present"] += 1
                     continue
@@ -382,6 +381,12 @@ def fetch_statements(dry_run=1):
     return summary
 
 
+def _identity(entry, filename):
+    """The provider's id for the document, else the deterministic name."""
+    identifier = _pick(entry, _ID_KEYS)
+    return str(identifier) if identifier is not None else filename
+
+
 def _download_and_attach(entry, row, filename):
     """Fetch one document and file it against the Bank Account."""
     identifier = _pick(entry, _ID_KEYS)
@@ -410,6 +415,8 @@ def _download_and_attach(entry, row, filename):
         bank_account=row.bank_account,
         filename=filename,
         content_base64=payload,
+        external_id=_identity(entry, filename),
+        source="Document Service",
     )
     return bool(result.get("stored"))
 

@@ -64,6 +64,7 @@ doctype_js = {
 	"Payment Request": "public/js/payment_request.js",
     "Bank Transaction": "public/js/bank_transaction.js",
     "Purchase Invoice": "public/js/purchase_invoice.js",
+    "Bank Account": "public/js/bank_account.js",
 }
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
