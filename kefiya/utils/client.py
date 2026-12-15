@@ -1138,7 +1138,19 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
     #    fetched separately.
     def _fetch_statements():
         controller = FetchCtl(kefiya_login)
-        listing = controller.get_fints_statements()
+        try:
+            listing = controller.get_fints_statements()
+        except Exception as exc:
+            # No overview (HKKAU) is not the same as no statements: the
+            # Sparkassen measured here hand them out by HKEKA alone. The
+            # download asks for "the next one" then, and that answer -- not
+            # the missing overview -- decides whether the account offers
+            # statements at all.
+            from fints.exceptions import FinTSUnsupportedOperation
+
+            if not isinstance(exc, FinTSUnsupportedOperation):
+                raise
+            listing = []
         return fetch_persistence.download_statements(
             controller, kefiya_login,
             listing if isinstance(listing, list) else [])
@@ -1191,7 +1203,9 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
 
 
 @frappe.whitelist()
-def submit_payment_request_via_fints(payment_request_name, user_scope, confirmed=0, instant_payment=0):
+def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
+                                      confirmed: int | str | bool = 0,
+                                      instant_payment: int | str | bool = 0):
     """Prepare a SEPA credit transfer (pain.001) for an Outward Payment Request
     and submit it directly via FinTS -- no manual file upload.
 
@@ -1274,7 +1288,7 @@ def submit_payment_request_via_fints(payment_request_name, user_scope, confirmed
     interactive = {"docname": user_scope, "enabled": True}
     try:
         controller = FinTSController(kefiya_login, interactive)
-        return controller.submit_sepa_transfer(
+        result = controller.submit_sepa_transfer(
             xml_content, instant_payment=instant_payment,
             payment_reference=payment_request_name)
     except Exception:
@@ -1282,6 +1296,11 @@ def submit_payment_request_via_fints(payment_request_name, user_scope, confirmed
         # the audit log + bank statement remain the source of truth.
         frappe.cache().delete_value(lock_key)
         raise
+    if (result or {}).get("status") == "submitted":
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent(kefiya_login)
+    return result
 
 
 @frappe.whitelist()
@@ -1446,6 +1465,14 @@ def _mark_sent(docs, result, scheduled):
         # with a typed TAN after the payee check kept "payee check open".
         if doc.get("vop_pending"):
             doc.db_set("vop_pending", 0)
+
+    # Money that left now shows up in the bookings in a few minutes: note
+    # the accounts for a delayed fetch (followup_fetch). Not for a dated
+    # order -- its money moves on its execution date.
+    if not scheduled:
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent_for(docs)
 
 
 def _parked_is_not_failed(doc):
@@ -2366,7 +2393,8 @@ def _release_result(result, names):
 
 
 @frappe.whitelist()
-def send_transfer_tan(kefiya_login, tan, user_scope, transfer_names=None):
+def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
+                      transfer_names: str | list | None = None):
     """Continue a pending SEPA transfer: answer the parked challenge.
 
     Reuses the controller's stored-TAN resume mechanism (the pending transfer
@@ -2437,6 +2465,12 @@ def send_transfer_tan(kefiya_login, tan, user_scope, transfer_names=None):
     if docs:
         _mark_sent(docs, {"bank_said": _what_the_bank_said_to_the_tan(
             controller)}, _bank_holds_the_date(docs[0]))
+    else:
+        # Released without a Kefiya Transfer behind it -- a Payment Request
+        # sent directly. Its money left all the same.
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent(kefiya_login)
     return {"status": "submitted", "sent": [d.name for d in docs]}
 
 

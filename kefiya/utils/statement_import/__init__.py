@@ -658,7 +658,10 @@ def ingest(bank_account, entries, profile=None, charges_are_positive=None,
 
 
 @frappe.whitelist()
-def attach_statement(bank_account, filename, content_base64, period=None):
+def attach_statement(bank_account: str, filename: str, content_base64: str,
+                     period: str | None = None,
+                     external_id: str | None = None,
+                     source: str = "Upload"):
     """File a statement document that came from outside FinTS.
 
     The PSD2 account information route delivers bookings and balances and no
@@ -667,13 +670,18 @@ def attach_statement(bank_account, filename, content_base64, period=None):
     the statements not.
 
     So a document service that holds that connection can hand the PDF over
-    here, and it lands exactly where a fetched one lands: attached to the BANK
-    ACCOUNT as a private file, named so that handing the same one over twice
-    is recognised rather than filed twice. Same rule as
+    here, and it lands exactly where a fetched one lands: a Kefiya Bank
+    Document for the bank account, its file private. Recognised again by the
+    provider's own identifier, or else by the name it was handed over under,
+    so handing the same one over twice files it once. Same rule as
     fetch_persistence.download_statements().
 
-    :return: {"stored": bool, "file": name|None, "reason": str|None}
+    :param source: "Document Service" or "Upload"
+    :return: {"stored": bool, "file": url|None, "document": name|None,
+        "reason": str|None}
     """
+    from kefiya.utils import bank_documents
+
     frappe.has_permission("Bank Account", ptype="write", doc=bank_account,
                           throw=True)
 
@@ -683,13 +691,13 @@ def attach_statement(bank_account, filename, content_base64, period=None):
     if period and period not in safe:
         safe = "{0}-{1}".format(period, safe)
 
-    existing = frappe.db.exists("File", {
-        "attached_to_doctype": "Bank Account",
-        "attached_to_name": bank_account,
-        "file_name": safe,
-    })
+    identity = external_id or safe
+    key = bank_documents.document_key(
+        bank_account, bank_documents.KIND_STATEMENT, external_id=identity)
+    existing = bank_documents.find(key)
     if existing:
-        return {"stored": False, "file": existing, "reason": _("already present")}
+        return {"stored": False, "file": None, "document": existing,
+                "reason": _("already present")}
 
     try:
         payload = base64.b64decode(content_base64 or "", validate=True)
@@ -698,12 +706,11 @@ def attach_statement(bank_account, filename, content_base64, period=None):
     if not payload:
         frappe.throw(_("The document is empty."))
 
-    doc = frappe.get_doc({
-        "doctype": "File",
-        "file_name": safe,
-        "attached_to_doctype": "Bank Account",
-        "attached_to_name": bank_account,
-        "is_private": 1,
-        "content": payload,
-    }).insert(ignore_permissions=True)
-    return {"stored": True, "file": doc.name, "reason": None}
+    if source not in ("Document Service", "Upload"):
+        source = "Upload"
+    stored = bank_documents.store(
+        bank_account, payload, kind=bank_documents.KIND_STATEMENT,
+        source=source, external_id=identity,
+        title=safe.rsplit(".", 1)[0])
+    return {"stored": stored["stored"], "file": stored["file"],
+            "document": stored["name"], "reason": stored["reason"]}

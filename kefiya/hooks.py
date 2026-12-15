@@ -64,6 +64,7 @@ doctype_js = {
 	"Payment Request": "public/js/payment_request.js",
     "Bank Transaction": "public/js/bank_transaction.js",
     "Purchase Invoice": "public/js/purchase_invoice.js",
+    "Bank Account": "public/js/bank_account.js",
 }
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
@@ -183,7 +184,13 @@ scheduler_events = {
     "cron": {
         "*/20 * * * *": [
             "kefiya.kefiya.doctype.kefiya_schedule.kefiya_schedule.scheduled_import_fints_payments"  # noqa: E501
-        ]
+        ],
+        # Bookings and balance a few minutes after a transfer went out,
+        # once the series of sends on that access is over. One HGETALL
+        # when nothing is noted.
+        "* * * * *": [
+            "kefiya.utils.followup_fetch.run_due",
+        ],
     },
     # One payment, one line in the forecast. Other apps write their lines at
     # their own times; the ladder catches up with them every hour, and runs

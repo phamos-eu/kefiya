@@ -191,7 +191,7 @@ class TestTheSameStatementIsNotFiledTwice(unittest.TestCase):
         discover it was already filed pays for it twice."""
         source = inspect.getsource(ds.fetch_statements)
         self.assertLess(
-            source.index('frappe.db.exists("File"'),
+            source.index("bank_documents.find("),
             source.index("_download_and_attach("),
             "The presence check must come before the download.")
 

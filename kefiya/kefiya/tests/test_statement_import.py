@@ -413,8 +413,10 @@ class TestTheEndpointsGuardThemselves(unittest.TestCase):
         source = inspect.getsource(persist.attach_statement)
         self.assertIn('frappe.has_permission("Bank Account", ptype="write"',
                       source)
-        self.assertIn('"is_private": 1', source)
-        self.assertIn('frappe.db.exists("File"', source)
+        # Filed as a Kefiya Bank Document, recognised again by its identity
+        # before the file is even decoded.
+        self.assertIn("bank_documents.find(key)", source)
+        self.assertIn("bank_documents.store(", source)
 
 
 class TestTheSameFileTwiceIsHarmless(unittest.TestCase):

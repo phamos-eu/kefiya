@@ -68,3 +68,7 @@ import "./controllers/forecast_actions";
 // Bank Account Wizard page; the forms no longer include them themselves.
 import "./controllers/fints_interactive";
 import "./controllers/iban_tools";
+// The documents the bank handed over for an account, as list and preview.
+// The Bank Account form shows them inline; any page that lists accounts can
+// open them in a dialog (kefiya.bank_documents.open).
+import "./controllers/bank_documents";

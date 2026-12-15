@@ -233,6 +233,21 @@ def get_custom_fields():
 				"Datum wurde nie gefragt, und dann wird nichts ausgeblendet."
 			),
 		},
+		# The documents the bank handed over for this account (Kefiya Bank
+		# Document): statements, postbox documents. Rendered by
+		# public/js/bank_account.js -- list and preview, nothing stored here.
+		{
+			"label": "Dokumente der Bank",
+			"fieldname": "custom_bank_documents_section",
+			"fieldtype": "Section Break",
+			"insert_after": "custom_capabilities_checked_on",
+		},
+		{
+			"label": "Dokumente",
+			"fieldname": "custom_bank_documents_html",
+			"fieldtype": "HTML",
+			"insert_after": "custom_bank_documents_section",
+		},
 	]
 
 	# The statement row a Journal Entry was imported from, so a re-import skips it
