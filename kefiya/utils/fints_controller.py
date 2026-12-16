@@ -2407,7 +2407,7 @@ class FinTSController(TanSession):
             return response, None
 
         if self._may_confirm_without_asking(answer):
-            return self.fints_connection.approve_vop_response(response), None
+            return self._confirm_known_payee(response, payment_reference)
 
         # A payee the bank could not confirm is exactly the signal a
         # diverted-invoice fraud produces, so money does not move until
@@ -2419,6 +2419,51 @@ class FinTSController(TanSession):
             "docname": self.kefiya_login.name,
             "vop_result": answer,
         }
+
+    def _confirm_known_payee(self, response, payment_reference):
+        """Confirm the payee check for a payee released before, and say so
+        when the bank turns the confirmation down.
+
+        The confirmation travels as HKVPA + the order + HKTAN in one message.
+        On 16.12.2026 a Sparkasse answered that message for an instant
+        transfer with 9010, and python-fints raises on every 9010 with its
+        sentence about a wrong bank identifier and a BPD it could not fetch.
+        That sentence reached the screen as a traceback; the bank's own lines,
+        which this client records (fints_vop_client), went nowhere. The order
+        stayed "Approved" and nobody could read why.
+
+        Now the refusal is an answer: the bank's lines go to the Error Log and
+        to the person sending, with what was sent, and the order is reported
+        as not sent. Nothing is retried -- whether the bank kept anything is
+        for the online banking to show, not for a second message to find out.
+
+        :return: (response, None) when confirmed, (None, result) when refused
+        """
+        from fints.exceptions import FinTSClientError
+
+        try:
+            return self.fints_connection.approve_vop_response(response), None
+        except FinTSClientError as exc:
+            said = fints_vop_client.what_the_bank_said(self.fints_connection)
+            sent = fints_vop_client.what_was_sent(self.fints_connection)
+            frappe.log_error(
+                title="Kefiya: payee check confirmation refused by the bank",
+                message="login={0} reference={1}\nsent: {2}\n{3}\n\n{4}"
+                .format(self.kefiya_login.name, payment_reference or "",
+                        sent, said, exc),
+                reference_doctype="Kefiya Login",
+                reference_name=self.kefiya_login.name)
+            return None, {
+                "status": "error",
+                "vop_confirm_refused": True,
+                "message": _(
+                    "The bank did not accept this order when its payee check"
+                    " was confirmed. As far as this app can tell it was NOT"
+                    " sent. Before sending again, look in your online"
+                    " banking: if the transfer is there after all, cancel"
+                    " this order instead of repeating it.")
+                + "\n\n" + _("What the bank said:") + "\n" + said,
+            }
 
     def _persist_vop_state(self, response, answer, payment_reference=None):
         """Park a Verification-of-Payee challenge for later human release.

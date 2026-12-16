@@ -1,0 +1,43 @@
+# Copyright (c) 2026, Phamos GmbH and contributors
+# For license information, please see license.txt
+
+"""A refused payee-check confirmation is an answer, not a traceback.
+
+16.12.2026: a Sparkasse answered HKVPA + instant transfer + HKTAN with 9010.
+python-fints raises FinTSClientError on every 9010 ("could not fetch BPD"),
+the exception reached the screen, and the bank's own lines -- recorded by
+fints_vop_client -- went nowhere.
+"""
+
+import pathlib
+import unittest
+
+SRC = (pathlib.Path(__file__).resolve().parents[2] / "utils"
+       / "fints_controller.py").read_text()
+
+
+def _block(name):
+    start = SRC.index("    def " + name + "(")
+    end = SRC.find("\n    def ", start + 1)
+    return SRC[start:end]
+
+
+class TheConfirmationIsCaught(unittest.TestCase):
+
+    def test_known_payee_goes_through_the_guarded_path(self):
+        body = _block("_confirm_or_park_vop")
+        self.assertIn("return self._confirm_known_payee(response,", body)
+        self.assertNotIn("approve_vop_response", body)
+
+    def test_the_refusal_is_logged_with_the_banks_lines(self):
+        body = _block("_confirm_known_payee")
+        self.assertIn("except FinTSClientError as exc:", body)
+        self.assertIn("fints_vop_client.what_the_bank_said(", body)
+        self.assertIn("fints_vop_client.what_was_sent(", body)
+        self.assertIn("frappe.log_error(", body)
+
+    def test_it_is_reported_as_not_sent_and_never_retried(self):
+        body = _block("_confirm_known_payee")
+        self.assertIn('"status": "error"', body)
+        self.assertIn("NOT", body)
+        self.assertEqual(body.count("approve_vop_response("), 1)
