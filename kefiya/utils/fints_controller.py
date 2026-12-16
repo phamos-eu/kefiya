@@ -2433,9 +2433,13 @@ class FinTSController(TanSession):
         stayed "Approved" and nobody could read why.
 
         Now the refusal is an answer: the bank's lines go to the Error Log and
-        to the person sending, with what was sent, and the order is reported
-        as not sent. Nothing is retried -- whether the bank kept anything is
-        for the online banking to show, not for a second message to find out.
+        to the person sending, with what was sent. The order is NOT reported
+        as not sent: the same order was found booked on the statement that
+        evening, after two such 9010 answers -- an error line on one segment
+        of that message does not say the payment segment was dropped. So it
+        stays unsent here, the person is told that this app cannot tell, and
+        the statement decides (transfers_seen_at_bank marks it sent once it
+        is booked). Nothing is retried.
 
         :return: (response, None) when confirmed, (None, result) when refused
         """
@@ -2457,11 +2461,13 @@ class FinTSController(TanSession):
                 "status": "error",
                 "vop_confirm_refused": True,
                 "message": _(
-                    "The bank did not accept this order when its payee check"
-                    " was confirmed. As far as this app can tell it was NOT"
-                    " sent. Before sending again, look in your online"
-                    " banking: if the transfer is there after all, cancel"
-                    " this order instead of repeating it.")
+                    "The bank answered the confirmation of the payee check"
+                    " with an error. Whether it executed the order anyway"
+                    " cannot be told from here -- on 16.12.2026 an order"
+                    " answered this way was booked all the same. Do NOT send"
+                    " it again before looking in your online banking: if the"
+                    " transfer is there, it will be marked as sent with the"
+                    " next fetch.")
                 + "\n\n" + _("What the bank said:") + "\n" + said,
             }
 

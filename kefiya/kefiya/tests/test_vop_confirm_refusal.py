@@ -36,8 +36,11 @@ class TheConfirmationIsCaught(unittest.TestCase):
         self.assertIn("fints_vop_client.what_was_sent(", body)
         self.assertIn("frappe.log_error(", body)
 
-    def test_it_is_reported_as_not_sent_and_never_retried(self):
+    def test_it_never_claims_not_sent_and_is_never_retried(self):
+        """Booked on the statement the same evening after two 9010 answers:
+        the message must not invite a second send."""
         body = _block("_confirm_known_payee")
         self.assertIn('"status": "error"', body)
-        self.assertIn("NOT", body)
+        self.assertNotIn("it was NOT", body)
+        self.assertIn("Do NOT send", body)
         self.assertEqual(body.count("approve_vop_response("), 1)
