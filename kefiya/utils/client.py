@@ -2552,15 +2552,20 @@ def _release_not_given(controller, kefiya_login):
         from kefiya.utils import followup_fetch
 
         followup_fetch.note_sent(kefiya_login)
-        return _(
-            "The bank answered the query for this release with an error."
-            " Whether it executed the order cannot be told from here: if you"
-            " confirmed it in the banking app, the bank has usually executed"
-            " it all the same.\n\nWhat the bank said:\n{0}"
-            "\n\nDo NOT send it again. The account is fetched again in a few"
-            " minutes; if the transfer is booked, it is marked as sent then."
-            " Look in your online banking before doing anything else."
-        ).format(getattr(controller, "release_failure", "") or "(nothing)")
+        # Three texts joined outside _(): the translation rule refuses
+        # concatenation and any backslash (a line break) inside _().
+        return "\n\n".join((
+            _("The bank answered the query for this release with an error."
+              " Whether it executed the order cannot be told from here: if"
+              " you confirmed it in the banking app, the bank has usually"
+              " executed it all the same."),
+            _("What the bank said:") + "\n" + (
+                getattr(controller, "release_failure", "") or "(nothing)"),
+            _("Do NOT send it again. The account is fetched again in a few"
+              " minutes; if the transfer is booked, it is marked as sent"
+              " then. Look in your online banking before doing anything"
+              " else."),
+        ))
     return _(
         "{0} has no release waiting for the banking app, so there was"
         " nothing to release and nothing was marked as sent. Look in your"
