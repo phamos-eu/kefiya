@@ -287,6 +287,9 @@ kefiya.payment_outbox = function (root) {
 		busy: false,
 		// {login, names} while a TAN for orders sent from here may arrive.
 		tanFor: null,
+		// Set while "one after another" waits for a typed TAN: told by the
+		// TAN box whether the bank took it (see sendOneByOne).
+		afterTan: null,
 	};
 
 	function money(v) { return format_currency(Number(v || 0)); }
@@ -1183,11 +1186,17 @@ kefiya.payment_outbox = function (root) {
 
 	// One order, one release, then the next.
 	//
-	// It stops at the first order it cannot see through -- a typed TAN is
-	// answered in its own box, and nothing tells this loop when that box is
-	// done -- and then says how far it got, with the rest still selected so
-	// pressing Send again carries on. Guessing that the TAN went through
-	// would mark orders sent that never left.
+	// A typed TAN is answered in its own box. The loop waits for that box's
+	// answer (view.afterTan) and carries on only when the bank took the TAN
+	// -- it used to stop there and say so in a message behind the box, so
+	// the rest of the selection sat waiting with nothing on the screen
+	// (16.12.2026). A TAN that is refused, or a box nobody answers within
+	// TAN_WAIT_MS, stops the loop and says how far it got, with the rest
+	// still selected. Guessing that the TAN went through would mark orders
+	// sent that never left.
+	//: How long a sequence waits for a typed TAN before it stops.
+	const TAN_WAIT_MS = 5 * 60 * 1000;
+
 	function sendOneByOne(orders, toApprove) {
 		// Each order carries its own paying account: across accounts this is
 		// the only way, and every send has to reach the bank the order
@@ -1249,11 +1258,32 @@ kefiya.payment_outbox = function (root) {
 					},
 				});
 				return;
-			case "tan":
-				finish(sent, name, __("The bank asks for a TAN for this order."
-					+ " Answer it in the box that opened; the remaining orders"
-					+ " stay selected — press Send again afterwards."));
+			case "tan": {
+				let settled = false;
+				const give_up = setTimeout(function () {
+					if (settled) return;
+					settled = true;
+					view.afterTan = null;
+					finish(sent, name, __("No TAN was entered for this order. The remaining orders stay selected — press Send again to carry on."));
+				}, TAN_WAIT_MS);
+				view.afterTan = function (ok) {
+					if (settled) return;
+					settled = true;
+					clearTimeout(give_up);
+					if (ok) {
+						step(index + 1, sent + 1);
+					} else {
+						finish(sent, name, __("The bank did not accept the TAN for this order. The remaining orders stay selected."));
+					}
+				};
+				if (index + 1 < names.length) {
+					frappe.show_alert({
+						message: __("Enter the TAN for {0}. The other {1} orders follow by themselves.",
+							[name, names.length - index - 1]),
+						indicator: "blue" }, 10);
+				}
 				return;
+			}
 			default:
 				finish(sent, name, m.message || __("Unknown error"));
 			}
@@ -1348,8 +1378,13 @@ kefiya.payment_outbox = function (root) {
 					const want = live.tanFor;
 					if (want && (!data.fints_login
 							|| data.fints_login === want.login)) {
-						kefiya.tan_prompt(data, function () {
+						kefiya.tan_prompt(data, function (ok) {
 							live.tanFor = null;
+							// A sequence waiting for this TAN carries on (or
+							// stops) itself, and reloads when it is done.
+							const carryOn = live.afterTan;
+							live.afterTan = null;
+							if (carryOn) { carryOn(!!ok); return; }
 							live.load();
 						}, { transfer: want });
 						return;

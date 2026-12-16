@@ -1134,3 +1134,8 @@ FinTS Postbox,FinTS-Postfach
 empty document,leeres Dokument
 the bank wants a TAN for the statements,die Bank verlangt für die Kontoauszüge eine TAN
 Statement Details,Angaben zum Auszug
+"A fetch is running on this bank access ({0}). The bank keeps one conversation per access, and a release given now would be lost with it. Nothing was sent. Send again once the fetch has finished.","Auf diesem Bankzugang läuft gerade ein Abruf ({0}). Die Bank führt je Zugang nur einen Dialog, eine jetzt erteilte Freigabe ginge damit verloren. Es wurde nichts gesendet. Bitte erneut senden, sobald der Abruf beendet ist."
+"Not fetched -- a transfer on this bank access is waiting for its release. Fetch again once it is sent.","Nicht abgerufen – eine Überweisung auf diesem Bankzugang wartet auf ihre Freigabe. Nach dem Senden erneut abrufen."
+"No TAN was entered for this order. The remaining orders stay selected — press Send again to carry on.","Für diesen Auftrag wurde keine TAN eingegeben. Die übrigen Aufträge bleiben ausgewählt – zum Fortsetzen erneut auf Senden klicken."
+"The bank did not accept the TAN for this order. The remaining orders stay selected.","Die Bank hat die TAN für diesen Auftrag nicht angenommen. Die übrigen Aufträge bleiben ausgewählt."
+"Enter the TAN for {0}. The other {1} orders follow by themselves.","Bitte die TAN für {0} eingeben. Die übrigen {1} Aufträge folgen von selbst."

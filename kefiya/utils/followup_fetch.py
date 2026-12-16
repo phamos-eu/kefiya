@@ -229,6 +229,13 @@ def _access_busy(access, login):
 
     from kefiya.utils import client
 
+    from kefiya.utils import access_guard
+
+    # A send still going on this access -- a series of orders, or one
+    # waiting for its release (access_guard).
+    if access_guard.send_activity_on_access(login):
+        return True
+
     cache = frappe.cache()
     for name in _logins_of_access(access, login):
         if cache.get(cache.make_key(client._fetch_lock_key(name))):
@@ -258,10 +265,19 @@ def fetch(logins):
         # Somebody started a fetch in the meantime; it brings what we wanted.
         return {"skipped": "fetch already running"}
 
+    from kefiya.utils import access_guard
+
     client._speak_the_sites_language()
     results = {}
     try:
         for login in logins:
+            # A send started after this job was queued: it has the access.
+            # The rest goes back on the list and waits for the send to end.
+            if access_guard.send_activity_on_access(login):
+                for rest in logins[logins.index(login):]:
+                    note_sent(rest)
+                    results[rest] = {"postponed": True}
+                break
             results[login] = _fetch_one(login)
             if results[login].get("tan_required"):
                 # The other logins of the access want the same release.
