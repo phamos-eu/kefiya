@@ -66,6 +66,26 @@ def _invoice_reference_matches_party(party_type, party, purpose):
     return any(name.lower() in purpose_lower for name in invoice_names)
 
 
+def _find_invoice_party_in_reference(purpose):
+    """Site-wide: if the reference names exactly one open invoice, return its (party_type, party)."""
+    purpose_lower = purpose.lower()
+    matches = set()
+    for doctype, party_type, party_field in (
+        ("Sales Invoice", "Customer", "customer"),
+        ("Purchase Invoice", "Supplier", "supplier"),
+    ):
+        for row in frappe.get_all(
+            doctype,
+            filters={"docstatus": 1, "outstanding_amount": ["!=", 0]},
+            fields=["name", party_field],
+        ):
+            if row.name.lower() in purpose_lower:
+                matches.add((party_type, row.get(party_field)))
+    if len(matches) == 1:
+        return next(iter(matches))
+    return None
+
+
 def make_transaction_id(date, amount, applicant_name, posting_text, purpose):
     """Return the id stored as reference_number to skip already imported MT940 transactions."""
     uniquestr = "{0},{1},{2},{3},{4}".format(
@@ -350,6 +370,9 @@ class ImportBankTransaction:
     def get_bank_account_data(IBAN, applicant_name=None, direction_party_type=None, purpose=None):
         """Resolve the party for an IBAN, for a newly imported transaction.
 
+        In shared-IBAN mode, an invoice number in `purpose` wins outright;
+        only without one does this fall back further down.
+
         :param applicant_name: the new transaction's counterparty name
             (bank_party_name). Used to pick between several parties sharing
             this IBAN, both by matching it against the parties' own names
@@ -358,23 +381,30 @@ class ImportBankTransaction:
             'Supplier' for an outgoing one. Customer and Supplier can share
             the exact same counterparty name (e.g. a refund going back the
             other way), so this is used to rule out the wrong one first.
-        :param purpose: the payment reference text. Used to pick between
+        :param purpose: the payment reference text. Also used to pick between
             several parties sharing this IBAN when one of them has a
             matching outstanding invoice number in it - the only signal
             that still works when the same sender pays for several parties
             under the same name (e.g. a joint account).
         """
         party, party_type, bank_party_account_number = '', '', ''
-        if not IBAN:
-            return [party, party_type, bank_party_account_number]
 
-        account_names = frappe.get_all('Bank Account', filters={'iban': IBAN}, pluck='name')
+        account_names = frappe.get_all('Bank Account', filters={'iban': IBAN}, pluck='name') if IBAN else []
+        if account_names:
+            bank_party_account_number = frappe.db.get_value('Bank Account', account_names[0], 'bank_account_no') or ''
+
         if not account_names:
             return [party, party_type, bank_party_account_number]
 
         if not frappe.db.get_single_value("Kefiya Settings", "allow_shared_iban"):
             bank_account_doc = frappe.get_doc('Bank Account', account_names[0])
             return [bank_account_doc.party, bank_account_doc.party_type, bank_account_doc.bank_account_no]
+
+        if purpose:
+            invoice_match = _find_invoice_party_in_reference(purpose)
+            if invoice_match:
+                party_type, party = invoice_match
+                return [party, party_type, bank_party_account_number]
 
         # Shared-IBAN mode: several parties can live on this IBAN, either in
         # a Bank Account's own party/party_type fields or in a site-
