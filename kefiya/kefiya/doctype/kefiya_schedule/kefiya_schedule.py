@@ -240,7 +240,7 @@ def _recover_from_tan_wanted(login_name):
 
 
 @frappe.whitelist()
-def scheduled_import_fints_payments(manual=None):
+def scheduled_import_fints_payments(manual: int | str | bool | None = None):
     """Create payment entries by Kefiya Schedule.
 
     :param manual: Call manualy

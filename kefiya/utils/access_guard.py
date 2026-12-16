@@ -82,9 +82,8 @@ def note_send_activity(login):
         access = access_of(login)
         if not access:
             return
-        cache = frappe.cache()
-        cache.set(cache.make_key(_activity_key(access)), login,
-                  ex=SEND_ACTIVITY_SECONDS)
+        frappe.cache().set_value(_activity_key(access), login,
+                                 expires_in_sec=SEND_ACTIVITY_SECONDS)
     except Exception:
         pass
 
@@ -95,8 +94,7 @@ def send_activity_on_access(login):
         access = access_of(login)
         if not access:
             return False
-        cache = frappe.cache()
-        return cache.get(cache.make_key(_activity_key(access))) is not None
+        return frappe.cache().get_value(_activity_key(access)) is not None
     except Exception:
         return False
 

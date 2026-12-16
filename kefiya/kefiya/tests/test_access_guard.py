@@ -38,6 +38,13 @@ class _Cache:
     def get(self, key):
         return self.data.get(key)
 
+    def set_value(self, key, value, expires_in_sec=None):
+        self.data[key] = value
+        self.ttl[key] = expires_in_sec
+
+    def get_value(self, key):
+        return self.data.get(key)
+
 
 def _fake_frappe(cache, logins):
     frappe = types.ModuleType("frappe")

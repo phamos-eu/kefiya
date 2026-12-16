@@ -1264,9 +1264,7 @@ kefiya.payment_outbox = function (root) {
 					if (settled) return;
 					settled = true;
 					view.afterTan = null;
-					finish(sent, name, __("No TAN was entered for this order."
-						+ " The remaining orders stay selected — press Send"
-						+ " again to carry on."));
+					finish(sent, name, __("No TAN was entered for this order. The remaining orders stay selected — press Send again to carry on."));
 				}, TAN_WAIT_MS);
 				view.afterTan = function (ok) {
 					if (settled) return;
@@ -1275,15 +1273,12 @@ kefiya.payment_outbox = function (root) {
 					if (ok) {
 						step(index + 1, sent + 1);
 					} else {
-						finish(sent, name, __("The bank did not accept the"
-							+ " TAN for this order. The remaining orders stay"
-							+ " selected."));
+						finish(sent, name, __("The bank did not accept the TAN for this order. The remaining orders stay selected."));
 					}
 				};
 				if (index + 1 < names.length) {
 					frappe.show_alert({
-						message: __("Enter the TAN for {0}. The other {1}"
-							+ " orders follow by themselves.",
+						message: __("Enter the TAN for {0}. The other {1} orders follow by themselves.",
 							[name, names.length - index - 1]),
 						indicator: "blue" }, 10);
 				}
