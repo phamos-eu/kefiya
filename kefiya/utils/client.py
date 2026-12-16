@@ -2527,22 +2527,39 @@ def _what_the_bank_said_to_the_tan(controller):
 
 
 def _release_not_given(controller, kefiya_login):
-    """Why the orders stay unsent, in the bank's words where it has any.
+    """Why the orders stay unmarked, in the bank's words where it has any.
 
     Two ways to land here. The status query failed -- the bank answered the
-    query with an error, the challenge is gone, and the order it belonged to
-    is not sent. Or nothing was parked at all: a release box that keeps
-    asking after the challenge was discarded, or a second tab, finds no
-    challenge to answer -- and used to be told "submitted" for it.
+    query with an error and the challenge is gone. Or nothing was parked at
+    all: a release box that keeps asking after the challenge was discarded,
+    or a second tab, finds no challenge to answer -- and used to be told
+    "submitted" for it.
+
+    A failed status query does NOT mean the order was not executed. This
+    claimed the order was not sent until 16.12.2026, wrong twice in one
+    day: two instant transfers released in the banking app were answered
+    "9800 Dialog abgebrochen / 9010 Dialog-ID nicht gueltig" on the status
+    query, and both were booked -- the bank executes when the person confirms
+    in its app, whatever becomes of the dialog that asks afterwards. Told
+    "not sent", the person is invited to pay a second time.
+
+    So it says that this app cannot tell, and the statement decides: the
+    account is noted for the fetch after sending (followup_fetch), and once
+    the booking arrives transfers_seen_at_bank marks the order sent.
     """
     outcome = getattr(controller, "release_outcome", None)
     if outcome == release_outcome.FAILED:
+        from kefiya.utils import followup_fetch
+
+        followup_fetch.note_sent(kefiya_login)
         return _(
-            "The bank did not release this order. It was NOT sent, and the"
-            " release request has been discarded.\n\nWhat the bank said:\n{0}"
-            "\n\nLook in your online banking before sending again: if the"
-            " transfer is there after all, cancel this order instead of"
-            " repeating it."
+            "The bank answered the query for this release with an error."
+            " Whether it executed the order cannot be told from here: if you"
+            " confirmed it in the banking app, the bank has usually executed"
+            " it all the same.\n\nWhat the bank said:\n{0}"
+            "\n\nDo NOT send it again. The account is fetched again in a few"
+            " minutes; if the transfer is booked, it is marked as sent then."
+            " Look in your online banking before doing anything else."
         ).format(getattr(controller, "release_failure", "") or "(nothing)")
     return _(
         "{0} has no release waiting for the banking app, so there was"
