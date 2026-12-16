@@ -124,6 +124,12 @@ class TestSendTransferTanLiestDasWort(unittest.TestCase):
                       self.senden)
         erklaerung = _funktion(self.quelle, "def _release_not_given(")
         self.assertIn("What the bank said", erklaerung)
-        self.assertIn("NOT sent", erklaerung)
+        # 16.12.2026: zweimal "NICHT gesendet" gemeldet, zweimal gebucht. Die
+        # Bank fuehrt aus, wenn in ihrer App bestaetigt wird -- was danach
+        # mit der Nachfrage geschieht, sagt darueber nichts.
+        self.assertNotIn("It was NOT sent", erklaerung)
+        self.assertIn("Do NOT send it again", erklaerung)
+        # Der Kontoauszug entscheidet, in wenigen Minuten.
+        self.assertIn("followup_fetch.note_sent(kefiya_login)", erklaerung)
         # Und der Fall, in dem gar nichts geparkt war: frueher "submitted".
         self.assertIn("nothing was marked as sent", erklaerung)
