@@ -119,11 +119,23 @@ class TestEinzelnHeisstEinzeln(unittest.TestCase):
         quelle = _js("payment_outbox.js")
         self.assertEqual(quelle.count('status === "tan_required"'), 1)
 
-    def test_eine_getippte_tan_haelt_an_statt_zu_raten(self):
-        """Die TAN wird in ihrem eigenen Fenster beantwortet, und nichts
-        sagt dieser Schleife, wann das geschehen ist."""
+    def test_eine_getippte_tan_wird_abgewartet_nicht_geraten(self):
+        """Die TAN wird in ihrem eigenen Fenster beantwortet. Die Schleife
+        wartet auf dessen Antwort und macht nur weiter, wenn die Bank die
+        TAN genommen hat (16.12.2026: vorher hielt sie an, und die Meldung
+        lag hinter dem Fenster -- die uebrigen Auftraege warteten stumm)."""
         self.assertIn('case "tan":', self.einzeln)
+        self.assertIn("view.afterTan = function (ok) {", self.einzeln)
+        weiter = self.einzeln.split("view.afterTan = function (ok) {")[1]
+        self.assertLess(weiter.index("if (ok) {"),
+                        weiter.index("step(index + 1, sent + 1)"))
+        # Ohne Antwort haelt sie nach einer Frist an, mit der Auswahl.
+        self.assertIn("TAN_WAIT_MS", self.einzeln)
         self.assertIn("stay selected", self.einzeln)
+        # Das TAN-Fenster sagt der wartenden Schleife, wie es ausging.
+        quelle = _js("payment_outbox.js")
+        self.assertIn("kefiya.tan_prompt(data, function (ok) {", quelle)
+        self.assertIn("if (carryOn) { carryOn(!!ok); return; }", quelle)
         # Die Auswahl bleibt stehen, damit "Senden" weitermacht.
         halt = self.einzeln.split("function finish(")[1]
         self.assertIn("if (why) {", halt)

@@ -53,7 +53,8 @@ frappe.provide("kefiya");
 
         var t = x.transactions || {};
         if (x.skipped || t.status === "skipped") {
-            add(__("Fetch"), __("This access is excluded from the fetch"), "none");
+            add(__("Fetch"), x.message
+                || __("This access is excluded from the fetch"), "none");
             return lines;
         }
         if (t.status === "tan_required") {

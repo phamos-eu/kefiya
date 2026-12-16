@@ -13,6 +13,7 @@ from kefiya.utils.client import import_fints_transactions
 from kefiya.utils.fints_controller import FinTSController
 from kefiya.utils.fints_errors import TanInteractionRequired
 from kefiya.utils.fints_controller_legacy import FinTSController as FinTSControllerLegacy
+from kefiya.utils import access_guard
 from kefiya.utils.import_bank_transaction import resolve_incremental_from_date
 from kefiya.utils import fetch_rhythm, login_siblings
 
@@ -309,6 +310,12 @@ def scheduled_import_fints_payments(manual=None):
             # retrieval, so fetching them fails every single run. Skipping them
             # keeps the failure list down to the ones worth looking at.
             if skip_fetch:
+                continue
+
+            # A transfer on this access waits for its release: leave the
+            # access alone this tick (access_guard). Not stamped as an
+            # attempt -- the next tick tries again.
+            if access_guard.send_activity_on_access(login_name):
                 continue
 
             # Frequency gate: use the last import RUN, not the transaction

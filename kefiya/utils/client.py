@@ -829,6 +829,14 @@ def fetch_all(kefiya_login, user_scope=None):
                 "errors": [],
             }
 
+        # A transfer on this access is waiting for its release: a fetch now
+        # would open a second dialog and the bank would drop the release with
+        # the first (access_guard, measured 16.12.2026).
+        from kefiya.utils import access_guard
+
+        if access_guard.send_activity_on_access(kefiya_login):
+            return access_guard.skipped_for_send()
+
         scope = user_scope or kefiya_login
         summary = {
             "transactions": None,
@@ -1277,6 +1285,13 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
         "SEPA transfer attempt: pr=%s login=%s user=%s",
         payment_request_name, kefiya_login, frappe.session.user,
     )
+    # A fetch on the same bank access would take the release with it: the
+    # bank keeps one dialog per access (access_guard). Nothing is sent yet.
+    from kefiya.utils import access_guard
+
+    if access_guard.fetch_running_on_access(kefiya_login):
+        return access_guard.fetch_running_answer(kefiya_login)
+    access_guard.note_send_activity(kefiya_login)
     if not _claim_send_lock(lock_key):
         return {"status": "error", "message": _(
             "A transfer for this Payment Request is already in progress."
@@ -1396,6 +1411,13 @@ def submit_kefiya_transfer(transfer_name, user_scope, confirmed=0):
         transfer_name, doc.kefiya_login, count, control_sum,
         frappe.session.user,
     )
+    # A fetch on the same bank access would take the release with it: the
+    # bank keeps one dialog per access (access_guard). Nothing is sent yet.
+    from kefiya.utils import access_guard
+
+    if access_guard.fetch_running_on_access(doc.kefiya_login):
+        return access_guard.fetch_running_answer(doc.kefiya_login)
+    access_guard.note_send_activity(doc.kefiya_login)
     if not _claim_send_lock(lock_key):
         return _already_on_its_way(doc.kefiya_login, transfer_name)
 
@@ -2079,6 +2101,14 @@ def send_transfer_outbox(transfer_names, user_scope, confirmed=0,
         )}
     kefiya_login = docs[0].kefiya_login
 
+    # A fetch on the same bank access would take the release with it: the
+    # bank keeps one dialog per access (access_guard). Nothing is sent yet.
+    from kefiya.utils import access_guard
+
+    if access_guard.fetch_running_on_access(kefiya_login):
+        return access_guard.fetch_running_answer(kefiya_login)
+    access_guard.note_send_activity(kefiya_login)
+
     # Several orders leave as ONE collective message, so the transaction the
     # bank has to allow is the collective one -- an account cleared for a
     # single transfer is not thereby cleared for HKCCM.
@@ -2426,6 +2456,14 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
     # callable by any logged-in user).
     frappe.has_permission(
         "Kefiya Login", ptype="write", doc=kefiya_login, throw=True)
+
+    # Every ask for the release keeps the access marked as busy, so no fetch
+    # opens a second dialog on it meanwhile (access_guard). Not refused when
+    # a fetch runs: the order is with the bank already, and its release has
+    # to be collected whatever else happens.
+    from kefiya.utils import access_guard
+
+    access_guard.note_send_activity(kefiya_login)
 
     from kefiya.utils.fints_controller import (
         FinTSController,
