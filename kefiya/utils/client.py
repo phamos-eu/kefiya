@@ -791,7 +791,7 @@ def _short_reason(exc, limit=180):
 
 
 @frappe.whitelist()
-def fetch_all(kefiya_login, user_scope=None):
+def fetch_all(kefiya_login: str, user_scope: str | None = None):
     """Fetch everything the bank offers for one login in a single action.
 
     Runs the real transaction import first (the "Umsaetze"), then best-effort
@@ -1319,7 +1319,8 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
 
 
 @frappe.whitelist()
-def submit_kefiya_transfer(transfer_name, user_scope, confirmed=0):
+def submit_kefiya_transfer(transfer_name: str, user_scope: str,
+                           confirmed: int | str | bool = 0):
     """Send an approved Kefiya Transfer to the bank.
 
     One payment goes out as a single transfer (HKCCS, or HKIPZ when instant),
@@ -2002,8 +2003,9 @@ def approve_transfers(transfer_names):
 
 
 @frappe.whitelist()
-def send_transfer_outbox(transfer_names, user_scope, confirmed=0,
-                         approve_drafts=0):
+def send_transfer_outbox(transfer_names: str | list, user_scope: str,
+                         confirmed: int | str | bool = 0,
+                         approve_drafts: int | str | bool = 0):
     """Send several approved transfers as one collective order (HKCCM).
 
     This is what makes the outbox worth having: orders are entered one by one
