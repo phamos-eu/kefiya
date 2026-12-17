@@ -44,3 +44,34 @@ class TheConfirmationIsCaught(unittest.TestCase):
         self.assertNotIn("it was NOT", body)
         self.assertIn("Do NOT send", body)
         self.assertEqual(body.count("approve_vop_response("), 1)
+
+
+class OnlyTheLastAnswerIsQuoted(unittest.TestCase):
+    """17.12.2026: the refusal quoted the whole dialog, so "0020 Der Auftrag
+    wurde ausgefuehrt" from earlier answers stood next to the bank's "9010
+    Der Auftrag wurde nicht ausgefuehrt" -- and the reason (daily limit,
+    double submission) was buried in the middle."""
+
+    def test_last_answer_and_reasons(self):
+        from kefiya.utils import fints_vop_client as c
+
+        class Conn:
+            last_said = (("0020", "Der Auftrag wurde ausgefuehrt.", ""),
+                         ("9050", "Die Nachricht enthaelt Fehler.", ""),
+                         ("9010", "Der Auftrag wurde nicht ausgefuehrt.", ""),
+                         ("9390", "Auftrag wegen Doppeleinreichung"
+                          " abgelehnt.", ""))
+            last_answer = last_said[1:]
+
+        last = c.what_the_bank_answered_last(Conn)
+        self.assertNotIn("wurde ausgefuehrt.\n", last + "\n")
+        self.assertIn("9390", last)
+        reasons = c.refusal_reasons(Conn)
+        self.assertIn("9390", reasons)
+        self.assertIn("9010", reasons)
+        self.assertNotIn("9050", reasons)
+
+    def test_the_refusal_uses_them(self):
+        body = _block("_confirm_known_payee")
+        self.assertIn("what_the_bank_answered_last(", body)
+        self.assertIn("refusal_reasons(", body)

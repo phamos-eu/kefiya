@@ -138,6 +138,12 @@ def _build(parts):
         #: per line of a bank answer: (code, text, reference element).
         last_said = ()
 
+        #: The lines of the LAST answer only. last_said spans the whole
+        #: dialog, and a refusal quoted from it carried "0020 Der Auftrag
+        #: wurde ausgefuehrt" from earlier answers next to the bank's
+        #: "9010 Der Auftrag wurde nicht ausgefuehrt" (17.12.2026).
+        last_answer = ()
+
         #: The segment TYPES of the last message this client composed
         #: itself, so a refusal can be read against what provoked it.
         last_sent = ()
@@ -182,9 +188,12 @@ def _build(parts):
             the useful one is regularly the last.
             """
             try:
+                answer = []
                 for line in fints_response.lines_in_message(message):
                     said = (line["code"], line["text"], line["reference"])
                     self.last_said = (self.last_said + (said,))[-40:]
+                    answer.append(said)
+                self.last_answer = tuple(answer)
             except Exception:
                 pass
 
@@ -692,6 +701,41 @@ def what_the_bank_said(connection):
             out.append(line)
     except Exception:
         return "(the record could not be read)"
+    return "\n".join(out)
+
+
+def what_the_bank_answered_last(connection):
+    """The lines of the bank's last answer only, as readable text.
+
+    Falls back to the whole record where no single answer was kept.
+    """
+    answer = getattr(connection, "last_answer", None)
+    if not answer:
+        return what_the_bank_said(connection)
+    return _as_lines(answer)
+
+
+def refusal_reasons(connection):
+    """The lines of the last answer that say why: 9xxx and 39xx, without the
+    generic 9050 ("message contains errors"). Never raises."""
+    try:
+        answer = getattr(connection, "last_answer", None) or ()
+        picked = [entry for entry in answer
+                  if str(entry[0]).startswith(("9", "39"))
+                  and str(entry[0]) not in ("9050", "3905", "3920")]
+        return _as_lines(picked) if picked else ""
+    except Exception:
+        return ""
+
+
+def _as_lines(entries):
+    out = []
+    for entry in entries:
+        line = "  {0} {1}".format(entry[0], entry[1]).rstrip()
+        reference = entry[2] if len(entry) > 2 else ""
+        if reference:
+            line = "{0} [Segment {1}]".format(line, reference)
+        out.append(line)
     return "\n".join(out)
 
 
