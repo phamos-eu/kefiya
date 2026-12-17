@@ -146,11 +146,20 @@ def find_booking_without_id(iban, amount, purpose, execution_date, txns):
     A purpose too short to tell anything apart (under 8 characters) is no
     evidence: a recurring payment of the same amount to the same payee
     would match it.
+
+    The WHOLE purpose has to be there, not its beginning. It was cut to 40
+    characters until 17.12.2026, when a series of orders of equal amount to
+    the same IBAN carried purposes equal in their first 40 characters and
+    different only in a part number at the end ("... 1/5" to "... 5/5").
+    Part 1 was sent; part 2 was refused by the bank (9380) and was marked
+    "sent" against part 1's booking -- money believed paid that never left.
+    A bank that cuts a purpose short now leaves the order open instead,
+    which the End-To-End ID or a person resolves.
     """
     import datetime
 
     target = _compact(iban)
-    words = _compact(purpose)[:40]
+    words = _compact(purpose)
     if not target or len(words) < 8 or not execution_date:
         return None
     try:

@@ -159,3 +159,25 @@ class TestAHeldOrderIsWatchedToo(unittest.TestCase):
         self.assertIs(find_booking_without_id(
             IBAN, 200.0, "Rechnung 4711 Kunde 0815 Abo (Teil 1/2)",
             "2026-11-19", [first]), first)
+
+
+class TestThePartNumberCounts(unittest.TestCase):
+    """17.12.2026: a series of orders of equal amount to one IBAN, purposes
+    equal up to the part number at the end. Part 2 was refused by the bank
+    and marked sent against part 1's booking, because only the first 40
+    characters were compared. Invented purpose, same shape."""
+
+    PURPOSE = "Umbuchung Musterkonto an Beispielkonto (Weiterleitung) {0}/5"
+    BOOKED = ("UEBERTRAG / UEBERWEISUNG - ECHTZEIT UMBUCHUNG MUSTERKONTO AN BE"
+              " ISPIELKONTO (WEITERLEITUNG) 1/5 END-TO-END-REF.: NICHT ANG")
+
+    def test_part_two_is_not_part_ones_booking(self):
+        booking = plain(self.BOOKED, withdrawal=1000.0, date="2026-12-17")
+        self.assertIsNone(find_booking_without_id(
+            IBAN, 1000.0, self.PURPOSE.format(2), "2026-12-17", [booking]))
+
+    def test_part_one_still_finds_its_own(self):
+        booking = plain(self.BOOKED, withdrawal=1000.0, date="2026-12-17")
+        self.assertIs(find_booking_without_id(
+            IBAN, 1000.0, self.PURPOSE.format(1), "2026-12-17", [booking]),
+            booking)
