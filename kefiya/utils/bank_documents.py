@@ -198,8 +198,10 @@ def documents_for_account(bank_account: str, limit: int | str = 50,
         DOCTYPE,
         filters={"bank_account": bank_account},
         fields=_LIST_FIELDS,
-        order_by="coalesce(period_to, document_date, fetched_on) desc,"
-                 " statement_year desc, statement_number desc",
+        # Plain columns only: frappe.get_list refuses SQL functions here for
+        # ordinary users ("Use of sub-query or function is restricted").
+        order_by="statement_year desc, statement_number desc,"
+                 " period_to desc, fetched_on desc",
         start=cint(start),
         page_length=min(cint(limit) or 50, 500),
     )
@@ -228,18 +230,36 @@ def recent_documents(limit: int | str = 20, unread_only: int | str | bool = 0,
 
 @frappe.whitelist()
 def unread_counts():
-    """{bank_account: (unread, total)} for every account with documents."""
+    """{bank_account: {unread, total}} for every account with documents.
+
+    Counted here, not in SQL. The first version asked frappe.get_list for
+    count() and sum(case when ...) and was refused for every user who is
+    not Administrator: "Use of sub-query or function is restricted" -- the
+    finance overview showed that message on every load (17.12.2026). Two
+    columns per document are a few kilobytes even for thousands of them.
+    """
     frappe.has_permission(DOCTYPE, ptype="read", throw=True)
     rows = frappe.get_list(
         DOCTYPE,
-        fields=["bank_account", "count(name) as total",
-                "sum(case when read_on is null then 1 else 0 end) as unread"],
-        group_by="bank_account",
+        fields=["bank_account", "read_on"],
         order_by="bank_account asc",
         page_length=0,
     )
-    return {r.bank_account: {"unread": cint(r.unread), "total": cint(r.total)}
-            for r in rows}
+    return count_unread(rows)
+
+
+def count_unread(rows):
+    """{bank_account: {unread, total}} from rows with bank_account, read_on."""
+    counts = {}
+    for row in rows:
+        account = row.get("bank_account")
+        if not account:
+            continue
+        entry = counts.setdefault(account, {"unread": 0, "total": 0})
+        entry["total"] += 1
+        if not row.get("read_on"):
+            entry["unread"] += 1
+    return counts
 
 
 @frappe.whitelist()
