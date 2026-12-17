@@ -2448,13 +2448,18 @@ class FinTSController(TanSession):
         try:
             return self.fints_connection.approve_vop_response(response), None
         except FinTSClientError as exc:
-            said = fints_vop_client.what_the_bank_said(self.fints_connection)
+            said = fints_vop_client.what_the_bank_answered_last(
+                self.fints_connection)
+            reasons = fints_vop_client.refusal_reasons(self.fints_connection)
             sent = fints_vop_client.what_was_sent(self.fints_connection)
             frappe.log_error(
                 title="Kefiya: payee check confirmation refused by the bank",
-                message="login={0} reference={1}\nsent: {2}\n{3}\n\n{4}"
+                message="login={0} reference={1}\nsent: {2}\n{3}\n\n"
+                "whole dialog:\n{4}\n\n{5}"
                 .format(self.kefiya_login.name, payment_reference or "",
-                        sent, said, exc),
+                        sent, said,
+                        fints_vop_client.what_the_bank_said(
+                            self.fints_connection), exc),
                 reference_doctype="Kefiya Login",
                 reference_name=self.kefiya_login.name)
             return None, {
@@ -2468,6 +2473,8 @@ class FinTSController(TanSession):
                     " it again before looking in your online banking: if the"
                     " transfer is there, it will be marked as sent with the"
                     " next fetch.")
+                + ("\n\n" + _("The reason the bank gives:") + "\n"
+                   + reasons if reasons else "")
                 + "\n\n" + _("What the bank said:") + "\n" + said,
             }
 
