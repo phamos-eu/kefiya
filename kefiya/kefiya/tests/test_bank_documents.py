@@ -227,3 +227,40 @@ class SourceRules(unittest.TestCase):
         body = src[src.index("def take_over_statement_files"):
                    src.index("def duplicate_statement_files")]
         self.assertNotIn("delete", body.replace("delete_duplicate", ""))
+
+
+class NoSqlFunctionsInGetList(unittest.TestCase):
+    """17.12.2026: the finance overview showed "Use of sub-query or function
+    is restricted" on every load -- unread_counts asked get_list for count()
+    and sum(case when ...), which frappe refuses for ordinary users."""
+
+    def test_source_asks_for_plain_columns_only(self):
+        import ast
+        import pathlib
+        src = (pathlib.Path(__file__).resolve().parents[2] / "utils"
+               / "bank_documents.py").read_text()
+        calls = [node for node in ast.walk(ast.parse(src))
+                 if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == "get_list"]
+        self.assertGreaterEqual(len(calls), 3)
+        for call in calls:
+            for value in ast.walk(call):
+                if isinstance(value, ast.Constant) and isinstance(
+                        value.value, str):
+                    self.assertNotRegex(
+                        value.value.lower(),
+                        r"\b(count|sum|coalesce|ifnull)\s*\(|\bcase\b",
+                        "SQL function inside frappe.get_list")
+
+
+class CountUnread(_Base):
+
+    def test_counts_per_account(self):
+        rows = [{"bank_account": "A", "read_on": None},
+                {"bank_account": "A", "read_on": "2026-12-17 10:00:00"},
+                {"bank_account": "B", "read_on": None},
+                {"bank_account": None, "read_on": None}]
+        self.assertEqual(self.mod.count_unread(rows), {
+            "A": {"unread": 1, "total": 2},
+            "B": {"unread": 1, "total": 1}})
