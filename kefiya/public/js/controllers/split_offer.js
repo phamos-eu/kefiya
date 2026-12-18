@@ -3,7 +3,8 @@
 //
 // Split an order before it is sent.
 //
-//   kefiya.offer_split(name, { changed: fn })
+//   kefiya.offer_split(name, { changed: fn, sendNow: fn(name) })
+//   kefiya.split_done(res, firstDay, opts)   what the split came to
 //
 // The two split dialogs -- limit_way_out (days and accounts within the bank's
 // limit) and funds_way_out (parts the account carries) -- opened only from the
@@ -29,12 +30,51 @@ kefiya.offer_split = function (name, opts) {
 				message: frappe.utils.escape_html(m.message || "") });
 			return;
 		}
+		const pass = { changed: opts.changed, sendNow: opts.sendNow };
 		if (m.way === "limit" && kefiya.limit_way_out) {
-			kefiya.limit_way_out(m, { changed: opts.changed });
+			kefiya.limit_way_out(m, pass);
 			return;
 		}
 		if (kefiya.funds_way_out) {
-			kefiya.funds_way_out(m, { changed: opts.changed });
+			kefiya.funds_way_out(m, pass);
 		}
 	});
+};
+
+// What a split came to, and the next step where there is one. Asked for on
+// 18.12.2026: after splitting, the first part is meant to go now -- and the
+// box only said "approve and send each on its day", sending the person back
+// to the list to find it.
+//
+// res = {documents, cancelled}; firstDay = the day of documents[0], the
+// earliest part. opts.sendNow(name) sends it the way the list sends: with its
+// confirmation, approval and TAN. Without it the box offers to open the part.
+kefiya.split_done = function (res, firstDay, opts) {
+	opts = opts || {};
+	const esc = frappe.utils.escape_html;
+	const docs = res.documents || [];
+	const first = docs[0];
+	const dueNow = first && firstDay
+		&& firstDay <= frappe.datetime.get_today();
+	const d = new frappe.ui.Dialog({
+		title: __("Order split"),
+		fields: [{ fieldtype: "HTML", fieldname: "body",
+			options: (res.cancelled
+				? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)]) + "</p>"
+				: "")
+				+ "<p>" + __("{0} drafts: {1}. Approve and send each of them on its day.",
+					[docs.length, docs.map(esc).join(", ")]) + "</p>" }],
+	});
+	if (dueNow && opts.sendNow) {
+		d.set_primary_action(__("Approve and send the first part now"),
+			function () { d.hide(); opts.sendNow(first); });
+	} else if (first) {
+		d.set_primary_action(__("Open the first part"), function () {
+			d.hide();
+			frappe.set_route("Form", "Kefiya Transfer", first);
+		});
+	}
+	d.show();
+	if (opts.changed) opts.changed();
+	return d;
 };

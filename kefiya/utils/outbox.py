@@ -270,6 +270,7 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
     payers = transfer_sources()
     funds = _funds_by_login(payers, {r["kefiya_login"] for r in out})
     _mark_short(out, funds, today)
+    _mark_doubles(out, today)
 
     return {
         "today": today, "q": q, "show_sent": show_sent,
@@ -368,6 +369,56 @@ def _mark_short(rows, funds, today):
         if account and not row.get("standing_order") and not held_by_bank \
                 and flt(row.get("total_amount")) > account["left"] + 0.005:
             row["short"] = "funds"
+            # funds only holds accounts this reader may see the balance of.
+            row["short_reason"] = _(
+                "{0} is more than the account still carries: {1} available"
+                " (balance and overdraft, less what is already on its way)."
+            ).format(frappe.utils.fmt_money(row.get("total_amount")),
+                     frappe.utils.fmt_money(account["left"]))
+
+
+def _mark_doubles(rows, today):
+    """Name, on each order still here, the other orders with the same payment.
+
+    Compared with the orders in the list and with those handed to the bank
+    in the last duplicate_transfer.DAYS_BACK days, listed or not. get_list:
+    an order this reader may not see is not named to them either.
+    """
+    from kefiya.utils import duplicate_transfer
+
+    listed = {r["name"] for r in rows}
+    since = frappe.utils.add_days(today, -duplicate_transfer.DAYS_BACK)
+    sent = [r for r in frappe.get_list(
+        "Kefiya Transfer",
+        filters={"docstatus": 1,
+                 "status": ["in", ["Sent", "Scheduled at Bank"]],
+                 "sent_on": [">=", str(since) + " 00:00:00"]},
+        fields=["name", "standing_order"], limit_page_length=0)
+        if r["name"] not in listed]
+    items_by = {}
+    if sent:
+        for item in frappe.get_all(
+                "Kefiya Transfer Item", parent_doctype="Kefiya Transfer",
+                filters={"parenttype": "Kefiya Transfer",
+                         "parentfield": "items",
+                         "parent": ["in", [r["name"] for r in sent]]},
+                fields=["parent", "recipient_iban", "amount", "purpose"],
+                limit_page_length=0):
+            items_by.setdefault(item["parent"], []).append(item)
+
+    orders = [{"name": r["name"], "standing_order": r.get("standing_order"),
+               "items": r.get("items") or []}
+              for r in rows if r["docstatus"] < 2]
+    orders += [{"name": r["name"], "standing_order": r.get("standing_order"),
+                "items": items_by.get(r["name"]) or []} for r in sent]
+    found = duplicate_transfer.doubles(orders)
+
+    for row in rows:
+        row["doubles"] = []
+        if row["docstatus"] == 2 or row.get("status") in (
+                "Sent", "Scheduled at Bank"):
+            continue
+        row["doubles"] = found.get(row["name"], [])
 
 
 def _matches(q, row, login, items):

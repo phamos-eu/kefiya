@@ -64,7 +64,8 @@ kefiya.transfer_details = function (row, options) {
 		dialog.add_custom_action(__("Split"), function () {
 			dialog.hide();
 			kefiya.offer_split(row.name,
-				{ changed: options.onChanged || function () {} });
+				{ changed: options.onChanged || function () {},
+					sendNow: options.sendNow });
 		}, row.short ? "btn-warning" : "btn-default");
 	}
 

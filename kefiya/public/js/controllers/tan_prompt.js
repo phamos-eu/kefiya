@@ -460,18 +460,27 @@ frappe.provide("kefiya");
     function waitingBox(login, names, ceiling, onStop) {
         var esc = frappe.utils.escape_html;
         var closing = false;
+        // Opened for this wait? Then it goes with it. It stood there empty
+        // ("Starting ...") once the wait had ended, the outcome told in a
+        // box of its own on top (18.12.2026).
+        var ownWindow = !kefiya.progress.is_open();
         // In the session window too, below the log: one window for the whole
         // bank session (02.12.2026).
+        // One button, the only way out while the wait runs: it says what it
+        // does, and the box says what becomes of the order. "Stop waiting",
+        // "Close" and the x stood side by side before and did the same.
         var d = kefiya.progress.prompt(
             [{ fieldtype: "HTML", fieldname: "body" }],
             function () { onStop(); },
             __("Release in your banking app"),
-            { primary_label: __("Stop waiting") });
+            { primary_label: __("Stop waiting and close"), sole_exit: true });
         d.fields_dict.body.$wrapper.html(
             "<p>" + __("The bank is waiting for your release in its app.")
             + "</p><p class='text-muted small'>" + esc(login)
             + (names.length ? " · " + names.map(esc).join(", ") : "")
-            + "</p><p class='small' data-left></p>");
+            + "</p><p class='small' data-left></p>"
+            + "<p class='text-muted small'>" + __("If you stop waiting, a release you give in the app afterwards still counts: the bank carries out the order, and it is marked as sent when the account is fetched next. Do not send it again.")
+            + "</p>");
         d.$wrapper.on("hidden.bs.modal", function () {
             if (!closing) onStop();
         });
@@ -481,7 +490,11 @@ frappe.provide("kefiya");
                 d.$wrapper.find("[data-left]").text(
                     __("This page keeps asking for {0} more seconds.", [left]));
             },
-            close: function () { closing = true; d.hide(); },
+            close: function () {
+                closing = true;
+                d.hide();
+                if (ownWindow) kefiya.progress.hide();
+            },
         };
     }
 

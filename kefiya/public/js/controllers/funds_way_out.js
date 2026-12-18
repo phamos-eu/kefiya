@@ -183,14 +183,9 @@ kefiya.funds_way_out = function (answer, opts) {
 					return;
 				}
 				d.hide();
-				frappe.msgprint({ title: __("Order split"), indicator: "green",
-					message: (res.cancelled
-						? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)])
-							+ "</p>" : "")
-						+ __("Split into {0} orders: {1}. Send each of them on its own.",
-							[res.documents.length,
-								res.documents.map(esc).join(", ")]) });
-				if (opts.changed) opts.changed();
+				// documents keep the order of the table; the first part's day
+				// decides whether it can go now.
+				kefiya.split_done(res, (parts[0] && parts[0].date) || today, opts);
 			});
 		};
 		// An approved order is cancelled and entered again: the amount is

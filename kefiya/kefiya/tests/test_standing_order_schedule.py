@@ -176,6 +176,9 @@ class TestATransferCanStartOne(unittest.TestCase):
     def test_the_outbox_filters_by_it(self):
         server = _read("utils", "outbox.py")
         self.assertIn('filters["standing_order"] = ["is", "set"]', server)
+        # The page no longer offers it: the standing orders have a page of
+        # their own since 18.12.2026 (kefiya.standing_orders_panel). The
+        # server keeps the filter for whoever asks for it.
         page = _read("public", "js", "controllers", "payment_outbox.js")
-        self.assertIn("data-act='standing'", page)
-        self.assertIn("standing_only: view.standingOnly ? 1 : 0", page)
+        self.assertNotIn("data-act='standing'", page)
+        self.assertNotIn("kefiya.standing_orders_panel(", page)
