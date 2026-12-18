@@ -4,11 +4,17 @@
 // One collective fetch across every bank access, for any page that wants one.
 //
 //   kefiya.bank_refresh({mount, btn, buttonLabel, onRefreshView, onDone, only,
-//                        kinds})
+//                        kinds, everything, scope})
 //
 // "only" is a list of Kefiya Login names. Given, the run touches those and
 // nothing else -- that is what the "fetch the failed ones again" link in the
 // finished panel uses, and what a caller wanting a single access passes.
+//
+// "everything": every access, also those marked "skip fetch" and those
+// their fetch rhythm says are not due -- loans, guarantees, depots ("Alles
+// abrufen"). "scope": "transactions" reads the bookings and the balance and
+// nothing else, for a fast fetch of what matters ("Girokonten abrufen");
+// "all", the default, reads everything the bank offers. Both 18.12.2026.
 //
 // "kinds" is a list of account kinds (Kefiya Login.account_kind, e.g.
 // ["Current Account"]). Given, only accesses of those kinds are fetched --
@@ -495,7 +501,11 @@ frappe.provide("kefiya");
         return new Promise(function (res) {
             frappe.call({
                 method: "kefiya.utils.client.start_fetch_group",
-                args: { logins: logins, user_scope: logins[0] },
+                args: { logins: logins, user_scope: logins[0],
+                        scope: (run && run.options && run.options.scope)
+                            || "all",
+                        include_all: (run && run.options
+                            && run.options.everything) ? 1 : 0 },
                 silent: true,
                 callback: function (r) {
                     var id = r && r.message && r.message.run;
@@ -655,6 +665,7 @@ frappe.provide("kefiya");
             return new Promise(function (res) {
                 frappe.call({
                     method: "kefiya.utils.client.get_fetch_groups",
+                    args: { include_all: options.everything ? 1 : 0 },
                     silent: true,
                     callback: function (r) {
                         var g = ((r && r.message) || []).map(function (x) {

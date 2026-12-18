@@ -97,7 +97,7 @@ class TestPendingReadWaitsByHand(unittest.TestCase):
 
     def test_only_the_fetch_by_hand_is_attended(self):
         source = _read("utils", "client.py")
-        self.assertIn("user_scope=scope)", source)
+        self.assertIn("summary, user_scope=scope,", source)
         self.assertIn('{"docname": user_scope, "enabled": True}', source)
 
 
