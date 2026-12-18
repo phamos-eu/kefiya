@@ -35,7 +35,8 @@ def _read(*parts):
 class TestTypedTanMissing(unittest.TestCase):
 
     def test_no_digits_for_a_phototan_is_missing(self):
-        for tan in (None, "", "   "):
+        # ... is what the controller gets when no TAN was passed at all.
+        for tan in (None, "", "   ", ...):
             self.assertTrue(tan_challenge.typed_tan_missing(0, tan), tan)
 
     def test_digits_are_an_answer(self):

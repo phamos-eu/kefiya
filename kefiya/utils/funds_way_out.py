@@ -155,7 +155,8 @@ def make_dated(transfer_names, execution_date):
 
 
 @frappe.whitelist()
-def split_amounts(transfer_name, parts, reopen=0):
+def split_amounts(transfer_name: str, parts: str | list,
+                  reopen: int | str = 0):
     """Split an order into parts the person chose, each with its own day.
 
     The first part stays on the original document, so its name and history

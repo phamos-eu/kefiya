@@ -190,10 +190,16 @@ def typed_tan_missing(decoupled, tan):
 
     A decoupled release has no digits: there, an empty answer is the status
     query and is right.
+
+    ``...`` counts as none: it is what FinTSController receives when the
+    caller gave no TAN at all -- every fetch and every send -- and it was
+    passed on to the bank as the answer.
     """
     if decoupled:
         return False
-    return not str(tan if tan is not None else "").strip()
+    if tan is None or tan is Ellipsis:
+        return True
+    return not str(tan).strip()
 
 
 def typed_challenge_still_open(parked_at, now,

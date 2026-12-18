@@ -57,7 +57,7 @@ def splittable(doc):
 
 
 @frappe.whitelist()
-def check(transfer_name):
+def check(transfer_name: str):
     """Does this order fit the limit and the account? Nothing is changed.
 
     :return: {"status": "ok" | "error", "way": "limit" | "funds",

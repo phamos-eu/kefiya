@@ -122,12 +122,16 @@ class TestStoredTanRequest(FrappeTestCase):
     no TAN: in this fork the fetch and the transfer paths resume a parked
     release too (decoupled confirmation, send_transfer_tan)."""
 
-    def construct(self, stale, **kwargs):
+    def construct(self, stale, decoupled=1, parked_at=None, **kwargs):
+        # Decoupled unless said otherwise: a request without a TAN answers a
+        # release in the banking app. A photoTAN (decoupled=0) is never
+        # answered without its digits -- see the tests at the end.
         login = frappe._dict(
             name="DKB Test",
             stored_tan_blob=b"tan-request",
             stored_dialog_blob=b"dialog",
-            stored_tan_state_decoupled=0,
+            stored_tan_state_decoupled=decoupled,
+            tan_state_updated=parked_at,
             failed_connection=0,
             save=MagicMock(),
         )
@@ -163,6 +167,28 @@ class TestStoredTanRequest(FrappeTestCase):
             with self.subTest(tan=tan):
                 login, discard, resume = self.construct(stale=False, tan=tan)
                 resume.assert_called_once_with(tan)
+
+    def test_a_phototan_with_its_digits_is_answered(self):
+        login, discard, resume = self.construct(
+            stale=False, decoupled=0, tan="123456")
+        resume.assert_called_once_with("123456")
+
+    def test_a_phototan_is_never_answered_empty_by_a_person(self):
+        """comdirect, 18.12.2026: an empty answer came back "9941 TAN nicht
+        numerisch" and the order was refused. A person starting something
+        new drops the unanswered challenge instead."""
+        login, discard, resume = self.construct(
+            stale=False, decoupled=0,
+            interactive={"docname": "DKB Test", "enabled": True})
+        resume.assert_not_called()
+        discard.assert_called_once()
+
+    def test_a_young_phototan_waits_while_nobody_is_there(self):
+        from frappe.utils import now_datetime
+
+        with self.assertRaises(fints_controller.TanInteractionRequired):
+            self.construct(stale=False, decoupled=0,
+                           parked_at=now_datetime())
 
 
 class TestTanPromptFromImport(FrappeTestCase):

@@ -187,9 +187,9 @@ kefiya.funds_way_out = function (answer, opts) {
 					message: (res.cancelled
 						? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)])
 							+ "</p>" : "")
-						+ __("Split into {0} orders: {1}. Send each of them on"
-						+ " its own.", [res.documents.length,
-						res.documents.map(esc).join(", ")]) });
+						+ __("Split into {0} orders: {1}. Send each of them on its own.",
+							[res.documents.length,
+								res.documents.map(esc).join(", ")]) });
 				if (opts.changed) opts.changed();
 			});
 		};
@@ -197,9 +197,8 @@ kefiya.funds_way_out = function (answer, opts) {
 		// what its approval was about. Said before, not after.
 		if (!m.approved) { go(false); return; }
 		frappe.confirm(
-			__("{0} is approved. It will be cancelled and entered again as"
-				+ " {1} drafts, one per part. Each of them has to be approved"
-				+ " and sent again. Continue?", [esc(name), parts.length]),
+			__("{0} is approved. It will be cancelled and entered again as {1} drafts, one per part. Each of them has to be approved and sent again. Continue?",
+				[esc(name), parts.length]),
 			function () { go(true); });
 	}
 
