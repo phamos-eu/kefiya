@@ -1182,3 +1182,5 @@ Limit {0},Limit {0}
 already sent {0},bereits gesendet {0}
 left of the limit {0},Rest Limit {0}
 No transfer limit known,Kein Überweisungslimit bekannt
+"The bank refused this order as a double submission (9390): it already holds the same order -- very probably from the release given before. Do NOT send it again. The account is fetched again shortly; once the booking is there, the order is marked as sent. Look in your online banking if in doubt.","Die Bank hat diesen Auftrag als Doppeleinreichung abgelehnt (9390): Sie hat denselben Auftrag bereits -- sehr wahrscheinlich aus der zuvor gegebenen Freigabe. Bitte NICHT noch einmal senden. Das Konto wird gleich erneut abgerufen; sobald die Buchung da ist, wird der Auftrag als gesendet markiert. Im Zweifel im Online-Banking nachsehen."
+Already at the bank,Schon bei der Bank
