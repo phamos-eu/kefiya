@@ -28,19 +28,21 @@ def daily(limits, used=None):
     return room_on
 
 
-class TestBankingDays(unittest.TestCase):
+class TestCalendarDays(unittest.TestCase):
+    """18.12.2026: "wir koennen auch am Wochenende Ueberweisungen senden"."""
 
-    def test_today_first_then_weekdays(self):
-        days = plan.banking_days(datetime.date(2026, 11, 20), 3)  # a Friday
-        self.assertEqual(days[0], datetime.date(2026, 11, 20))
-        self.assertEqual(days[1], datetime.date(2026, 11, 23))   # Monday
+    def test_today_first_then_every_day(self):
+        days = plan.days_from(datetime.date(2026, 11, 20), 3)  # a Friday
+        self.assertEqual(days, [datetime.date(2026, 11, 20),
+                                datetime.date(2026, 11, 21),   # Saturday
+                                datetime.date(2026, 11, 22)])
 
 
 class TestProposals(unittest.TestCase):
 
     def test_own_account_day_by_day(self):
         room = daily({"own": 3000}, {("own", WED): 652.52})
-        parts, rest = plan.fill(3576, ["own"], plan.banking_days(WED, 5),
+        parts, rest = plan.fill(3576, ["own"], plan.days_from(WED, 5),
                                 room)
         self.assertEqual(rest, 0)
         self.assertEqual(parts, [(WED, "own", 2347.48),
@@ -51,19 +53,19 @@ class TestProposals(unittest.TestCase):
         room = daily({"own": 3000, "other": 3000},
                      {("own", WED): 652.52})
         parts, rest = plan.fill(3576, ["own", "other"],
-                                plan.banking_days(WED, 5), room)
+                                plan.days_from(WED, 5), room)
         self.assertEqual(rest, 0)
         self.assertEqual(parts, [(WED, "own", 2347.48),
                                  (WED, "other", 1228.52)])
 
     def test_never_a_cent_over_the_room(self):
         room = daily({"own": 100.004})
-        parts, _ = plan.fill(150, ["own"], plan.banking_days(WED, 3), room)
+        parts, _ = plan.fill(150, ["own"], plan.days_from(WED, 3), room)
         self.assertEqual(parts[0][2], 100.0)
 
     def test_what_does_not_fit_is_said(self):
         room = daily({"own": 1000})
-        _, rest = plan.fill(5000, ["own"], plan.banking_days(WED, 2), room)
+        _, rest = plan.fill(5000, ["own"], plan.days_from(WED, 2), room)
         self.assertEqual(rest, 3000)
 
 
@@ -116,6 +118,31 @@ class TestTheEditedTable(unittest.TestCase):
              "amount": 1576}])
         self.assertEqual((problem, detail), ("account", "elsewhere"))
 
+    def test_executed_on_the_planned_date_handed_over_earlier(self):
+        """The whole amount on one date: handed over on two days, both
+        executed on the 20th -- counted on the days they are handed over."""
+        problem, _, clean = self.check([
+            {"date": "2026-11-18", "execution_date": "2026-11-20",
+             "kefiya_login": "own", "amount": 2000},
+            {"date": "2026-11-19", "execution_date": "2026-11-20",
+             "kefiya_login": "own", "amount": 1576}])
+        self.assertIsNone(problem)
+        self.assertEqual([c[3] for c in clean],
+                         [datetime.date(2026, 11, 20)] * 2)
+
+    def test_never_executed_before_it_is_handed_over(self):
+        problem, _, _ = self.check([
+            {"date": "2026-11-19", "execution_date": "2026-11-18",
+             "kefiya_login": "own", "amount": 2000},
+            {"date": "2026-11-19", "kefiya_login": "own", "amount": 1576}])
+        self.assertEqual(problem, "execution")
+
+    def test_without_an_execution_day_it_is_the_day_handed_over(self):
+        _, _, clean = self.check([
+            {"date": "2026-11-18", "kefiya_login": "own", "amount": 2000},
+            {"date": "2026-11-19", "kefiya_login": "own", "amount": 1576}])
+        self.assertEqual(clean[1][3], datetime.date(2026, 11, 19))
+
     def test_one_part_is_no_split(self):
         problem, _, _ = self.check([
             {"date": "2026-11-18", "kefiya_login": "other", "amount": 3576}])
@@ -160,19 +187,21 @@ class TestTheWiring(unittest.TestCase):
         dialog = _read("public", "js", "controllers", "limit_way_out.js")
         self.assertIn("frappe.confirm(", dialog)
 
-    def test_every_part_is_kept_here_until_its_day(self):
-        """A dated order at the bank counts on the day it is SENT."""
+    def test_every_part_gets_its_two_days(self):
+        """A dated order at the bank counts on the day it is SENT, so a part
+        handed over later waits here until then (hand_over_on)."""
         body = _read("utils", "limit_way_out.py").split("def apply(")[1]
-        self.assertIn("[(day, login, amount, True) for", body)
+        self.assertIn("order_split.place(\n        doc, ordered,", body)
         split = _read("utils", "order_split.py")
-        self.assertIn("target.manage_due_date = 1 if keep_here else 0",
+        self.assertIn("plan.timing(getdate(day), getdate(executed), today)",
                       split)
 
-    def test_proposals_never_start_before_the_execution_date(self):
+    def test_proposals_start_today_and_default_to_the_planned_date(self):
         body = _read("utils", "limit_way_out.py").split("def options(")[1]
-        self.assertIn("start = max(today, plan.as_date(doc.execution_date)",
-                      body)
-        self.assertIn("plan.banking_days(start,", body)
+        self.assertIn("days = plan.days_from(today, plan.MAX_DAYS)", body)
+        self.assertIn('"planned": str(planned)', body)
+        rows = _read("utils", "limit_way_out.py").split("def _rows(")[1]
+        self.assertIn('"execution_date": str(max(day, planned))', rows)
 
 
 class TestDatedTransfersAndTheLimit(unittest.TestCase):

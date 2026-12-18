@@ -17,8 +17,7 @@ send makes are asked here, on request, from the list and from the order:
 
 The answer has the shape a refused send has (over_limit / over_funds, names,
 can_split, message), so the browser opens the very dialog the refusal would
-have opened. An order that fits can still be split: "way" says which dialog
-can plan it.
+have opened. An order that fits can still be split, in the same table.
 """
 
 import frappe
@@ -31,11 +30,16 @@ from kefiya.utils.order_split import load
 def counts_on(doc, today):
     """The day this order would count against the limit if sent as planned.
 
-    An order kept here for a later day goes out on that day; everything else
-    -- due now, or dated and handed to the bank now -- counts today
+    An order kept here for a later day goes out on that day, a dated order
+    on the day it is handed to the bank (hand_over_on); everything else --
+    due now, or dated and handed over now -- counts today
     (transfer_limit.limit_day).
     """
     today = getdate(today)
+    hand_over = doc.get("hand_over_on")
+    if hand_over and getdate(hand_over) > today:
+        # A dated order waiting here to be handed over on that day.
+        return getdate(hand_over)
     day = getdate(doc.execution_date) if doc.execution_date else today
     if cint(doc.manage_due_date) and day > today:
         return day
@@ -46,13 +50,12 @@ def counts_on(doc, today):
 def check(transfer_name: str):
     """Does this order fit the limit and the account? Nothing is changed.
 
-    :return: {"status": "ok" | "error", "way": "limit" | "funds",
-        "over_limit"?, "over_funds"?, "names", "can_split", "approved",
-        "message", ...}
+    :return: {"status": "ok" | "error", "over_limit"?, "over_funds"?,
+        "names", "can_split", "approved", "message", ...}
     """
     from kefiya.utils import funds_check
     from kefiya.utils.client import _bank_holds_the_date
-    from kefiya.utils.transfer_limit import _limit_of, check_batch
+    from kefiya.utils.transfer_limit import check_batch
 
     doc, why = load(transfer_name)
     if why:
@@ -66,7 +69,7 @@ def check(transfer_name: str):
 
     limit = check_batch([doc], on=counts_on(doc, nowdate()))
     if not limit["ok"]:
-        return dict(base, status="error", way="limit", over_limit=True,
+        return dict(base, status="error", over_limit=True,
                     limit=limit.get("limit"),
                     available=limit.get("available"),
                     message=limit["reason"] + " " + _(
@@ -75,10 +78,8 @@ def check(transfer_name: str):
     short = funds_check.check([doc], _bank_holds_the_date(doc))
     if short:
         # funds_check answers with names, can_split and approved itself.
-        return dict(short, way="funds")
+        return short
 
     return dict(base, status="ok",
-                way="limit" if _limit_of(doc.kefiya_login) else "funds",
-                left=None,
                 message=_("{0} fits the bank's limit and the account. It can"
                           " be split all the same.").format(doc.name))

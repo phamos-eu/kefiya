@@ -204,6 +204,13 @@ kefiya.execution_sentence = function (row) {
 		if (diff === 0) return __("Due today — goes to the bank now");
 		return __("Due since {0} — goes to the bank today", [day]);
 	}
+	// Waits here until the day it is handed to the bank, which then holds
+	// it until its execution date (limit_split_plan.timing).
+	if (diff > 0 && row.hand_over_on && frappe.datetime.get_diff(
+			row.hand_over_on, frappe.datetime.get_today()) > 0) {
+		return __("On {0} — handed to the bank on {1}, held here until then",
+			[day, frappe.datetime.str_to_user(row.hand_over_on)]);
+	}
 	// The bank holds it, so the date IS the order. The server refuses a date
 	// that has passed rather than moving it quietly forward.
 	if (diff > 0) return __("On {0} — the bank holds the order", [day]);

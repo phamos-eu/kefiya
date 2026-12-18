@@ -1160,3 +1160,12 @@ Checked again after fetching the account.,Nach dem Abruf des Kontos erneut gepr�
 After the fetch the account covers this order.,Nach dem Abruf deckt das Konto diesen Auftrag.
 Available on the paying account: {0},Verfügbar auf dem abgehenden Konto: {0}
 No recent balance is known for this account. It is fetched when the order is refused for it.,Für dieses Konto ist kein aktueller Saldo bekannt. Es wird abgerufen, sobald der Auftrag deswegen abgelehnt wird.
+To the bank on,An die Bank am
+"On {0} — handed to the bank on {1}, held here until then","Am {0} — geht am {1} an die Bank, bis dahin wartet er hier"
+to the bank on {0},an die Bank am {0}
+No proposal. Enter the parts yourself.,Kein Vorschlag. Teile bitte selbst eintragen.
+"Each part becomes a draft of its own, approved and sent like any order, each with its own TAN. Executed on the day it is handed to the bank, it waits here until then; executed later, the bank holds it as a dated order, and it waits here until the day it is handed over. The purpose says which part it is.","Jeder Teil wird ein eigener Entwurf und wie jeder Auftrag freigegeben und gesendet, jeder mit eigener TAN. Wird er am Tag der Übergabe an die Bank ausgeführt, wartet er bis dahin hier; wird er später ausgeführt, hält die Bank ihn als Terminüberweisung, und er wartet hier bis zum Tag der Übergabe. Der Verwendungszweck nennt den Teil."
+No part can be handed to the bank before today.,Kein Teil kann vor heute an die Bank gehen.
+No part can be executed before it is handed to the bank.,"Kein Teil kann ausgeführt werden, bevor er an die Bank geht."
+The day it is handed to the bank must be before its execution date.,Der Tag der Übergabe an die Bank muss vor dem Ausführungstag liegen.
+Handed to the bank today instead of on its planned day.,Heute statt am geplanten Tag an die Bank gegeben.

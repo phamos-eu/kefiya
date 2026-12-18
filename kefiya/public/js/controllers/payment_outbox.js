@@ -215,6 +215,10 @@ kefiya.outbox_only_lacks_approval = function (r) {
 kefiya.outbox_not_due_yet = function (r) {
 	if (!r || r.docstatus !== 1 || r.on_hold || r.vop_pending) return false;
 	if (r.status === "Sent" || r.status === "Scheduled at Bank") return false;
+	// A dated order waiting here for the day it is handed to the bank.
+	if (r.hand_over_on) {
+		return String(r.hand_over_on) > frappe.datetime.get_today();
+	}
 	if (!r.manage_due_date || !r.execution_date) return false;
 	return String(r.execution_date) > frappe.datetime.get_today();
 };
@@ -514,7 +518,9 @@ kefiya.payment_outbox = function (root) {
 				due = dmy(r.execution_date) + "<div class='zk-sub'>"
 					+ (r.manage_due_date
 						? __("held here")
-						: __("dated at the bank"))
+						: r.hand_over_on
+							? __("to the bank on {0}", [dmy(r.hand_over_on)])
+							: __("dated at the bank"))
 					+ "</div>";
 			}
 

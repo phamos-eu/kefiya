@@ -790,3 +790,9 @@ msgstr "Einstandskurs (je Stück)"
 
 msgid "Average purchase price per unit, as the bank reports it or as entered."
 msgstr "Durchschnittlicher Kaufpreis je Stück, wie von der Bank gemeldet oder erfasst."
+
+msgid "Hand to the bank on"
+msgstr "An die Bank geben am"
+
+msgid "Only for a dated order the bank holds: the day it is handed to the bank. Until then it waits here. The bank's transfer limit counts it on this day, and executes it on the execution date -- how a large amount is paid within the limit and still arrives on one day. Empty: handed over as soon as it is sent."
+msgstr "Nur für eine Terminüberweisung, die die Bank hält: der Tag, an dem sie an die Bank geht. Bis dahin wartet sie hier. Das Überweisungslimit der Bank zählt sie an diesem Tag, ausgeführt wird sie am Ausführungstag — so wird ein großer Betrag innerhalb des Limits gezahlt und kommt trotzdem an einem Tag an. Leer: geht an die Bank, sobald sie gesendet wird."

@@ -22,6 +22,14 @@ What is fixed for every part:
   confirmed exactly that: the amount is what the approval was about;
 * every part is a draft, approved and sent like any order, each with its
   own TAN.
+
+Every part has two days (18.12.2026): the day it is handed to the bank --
+the one the bank's limit counts -- and the day the bank executes it. Equal,
+the part waits here and goes out as an ordinary transfer on that day.
+Executed later, it is a dated order the bank holds; handed over later than
+today, it waits here until then (hand_over_on; limit_split_plan.timing).
+That one table covers paying in instalments and paying the whole amount on
+one date.
 """
 
 import frappe
@@ -72,13 +80,15 @@ def unconfirmed(doc, reopen):
 def place(doc, parts, note):
     """Write one draft per part. Checked by the caller; all or nothing.
 
-    :param parts: [(day, kefiya_login, amount, keep_here)] in the order the
-        parts are numbered; keep_here: the order waits here until its day
-        (manage_due_date) instead of being handed to the bank dated
+    :param parts: [(handed_over, kefiya_login, amount, executed)] dates,
+        in the order the parts are numbered (see limit_split_plan.timing)
     :param note: the comment on the first part when an approved order was
         entered again, with {0} for its name and {1} for the number of parts
     :return: {"status": "ok", "documents": [names], "cancelled": name|None}
     """
+    from frappe.utils import getdate, nowdate
+
+    from kefiya.utils import limit_split_plan as plan
     from kefiya.utils.partial_payment_plan import part_purpose
     from kefiya.utils.transfer_limit import _clean_row
 
@@ -98,15 +108,18 @@ def place(doc, parts, note):
     row = _clean_row(doc.items[0].as_dict())
     count = len(parts)
     names = []
-    for index, (day, login, amount, keep_here) in enumerate(parts, start=1):
+    today = getdate(nowdate())
+    for index, (day, login, amount, executed) in enumerate(parts, start=1):
         target = first if index == 1 else frappe.new_doc("Kefiya Transfer")
         if index > 1:
             target.company = doc.company
             target.instant_payment = doc.instant_payment
             target.standing_order = doc.standing_order
         target.kefiya_login = login
-        target.execution_date = str(day)
-        target.manage_due_date = 1 if keep_here else 0
+        target.update(plan.timing(getdate(day), getdate(executed), today))
+        if not target.manage_due_date:
+            # The bank holds it: an instant payment cannot be held.
+            target.instant_payment = 0
         target.items = []
         target.append("items", dict(
             row, amount=amount,

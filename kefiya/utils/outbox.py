@@ -61,6 +61,10 @@ def _blocked_reason(row, today, as_if_approved=False):
         return _("Already sent")
     if row.get("status") == "Scheduled at Bank":
         return _("With the bank until its date")
+    if row.get("hand_over_on") and str(row["hand_over_on"]) > today:
+        # A dated order waiting to be handed to the bank on its day.
+        return _("Not due until {0}").format(
+            frappe.utils.formatdate(row["hand_over_on"]))
     if (row.get("manage_due_date") and row.get("execution_date")
             and str(row["execution_date"]) > today):
         return _("Not due until {0}").format(
@@ -180,7 +184,8 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
         "Kefiya Transfer", filters=filters,
         fields=["name", "kefiya_login", "company", "execution_date", "status",
                 "docstatus", "total_amount", "payment_count", "on_hold",
-                "instant_payment", "manage_due_date", "bank_reference",
+                "instant_payment", "manage_due_date", "hand_over_on",
+                "bank_reference",
                 "vop_pending", "owner", "modified", "creation",
                 "standing_order"],
         order_by='docstatus asc, ifnull(execution_date, "2999-12-31") asc,'
@@ -243,6 +248,8 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
             "execution_date": (str(row["execution_date"])
                                if row.get("execution_date") else None),
             "manage_due_date": frappe.utils.cint(row.get("manage_due_date")),
+            "hand_over_on": (str(row["hand_over_on"])
+                             if row.get("hand_over_on") else None),
             "instant_payment": frappe.utils.cint(row.get("instant_payment")),
             "status": row.get("status"),
             "docstatus": row["docstatus"],
