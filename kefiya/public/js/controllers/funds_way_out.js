@@ -183,14 +183,9 @@ kefiya.funds_way_out = function (answer, opts) {
 					return;
 				}
 				d.hide();
-				frappe.msgprint({ title: __("Order split"), indicator: "green",
-					message: (res.cancelled
-						? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)])
-							+ "</p>" : "")
-						+ __("Split into {0} orders: {1}. Send each of them on its own.",
-							[res.documents.length,
-								res.documents.map(esc).join(", ")]) });
-				if (opts.changed) opts.changed();
+				// documents keep the order of the table; the first part's day
+				// decides whether it can go now.
+				kefiya.split_done(res, (parts[0] && parts[0].date) || today, opts);
 			});
 		};
 		// An approved order is cancelled and entered again: the amount is
@@ -202,7 +197,54 @@ kefiya.funds_way_out = function (answer, opts) {
 			function () { go(true); });
 	}
 
+	// The balance it was judged against may be hours old. So the account's
+	// current bookings are fetched at once -- the ordinary fetch, with its TAN
+	// box if the bank wants one -- and the order is checked again on the
+	// fresh figures (18.12.2026). Covered now: it can be sent from here.
+	function fetchAndCheck() {
+		const login = m.kefiya_login;
+		const box = d.fields_dict.why.$wrapper;
+		if (!login || !kefiya.bank_refresh || !(m.names || []).length) return;
+		const note = $("<div class='text-muted small' style='margin-top:-6px;"
+			+ "margin-bottom:12px'></div>").text(
+			__("Fetching the current bookings of this account …"));
+		box.append(note);
+		kefiya.bank_refresh({
+			only: [login],
+			onDone: function () {
+				frappe.call({
+					method: "kefiya.utils.funds_way_out.covered",
+					args: { transfer_names: JSON.stringify(m.names) },
+				}).then(function (r) {
+					const res = (r && r.message) || {};
+					note.remove();
+					if (!d.display) return;
+					if (res.ok) {
+						box.html("<div class='alert alert-success'"
+							+ " style='margin-bottom:12px'>"
+							+ esc(res.message || "") + "</div>");
+						if (opts.resend) {
+							d.set_primary_action(__("Send now"), function () {
+								d.hide();
+								opts.resend();
+							});
+						}
+						return;
+					}
+					box.html("<div class='alert alert-warning'"
+						+ " style='margin-bottom:12px'>"
+						+ esc(res.message || m.message || "") + "</div>"
+						+ "<div class='text-muted small' style='margin-top:-6px;"
+						+ "margin-bottom:12px'>"
+						+ esc(__("Checked again after fetching the account."))
+						+ "</div>");
+				});
+			},
+		});
+	}
+
 	d.show();
 	if (m.can_split) renderParts();
+	if (m.over_funds) fetchAndCheck();
 	return d;
 };

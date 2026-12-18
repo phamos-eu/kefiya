@@ -28,27 +28,67 @@ frappe.provide("kefiya");
 //: it shows.
 kefiya.OUTBOX_COLUMNS = [
 	{
+		// Shown as "Status" (de.csv). The source stays "Order state": the
+		// framework claims "Status" and "State" ("Bundesland").
 		key: "state", label: __("Order state"),
 		sort: function (r) { return kefiya.outbox_state(r).rank; },
+		// Several states at once -- "only drafts and approved" is the one
+		// asked for.
+		filter: { type: "set",
+			value: function (r) { return kefiya.outbox_state(r).key; },
+			options: function () {
+				return kefiya.OUTBOX_STATES.map(function (key) {
+					return { id: key,
+						label: kefiya.outbox_state(kefiya.OUTBOX_STATE_SAMPLE[key])
+							.label };
+				});
+			} },
 	},
 	{
 		key: "account", label: __("Paying account"),
 		sort: function (r) { return (r.bank_account || "").toLowerCase(); },
+		filter: { type: "choice",
+			value: function (r) { return r.bank_account || ""; },
+			options: function (rows) {
+				const seen = {};
+				rows.forEach(function (r) { seen[r.bank_account || ""] = 1; });
+				return Object.keys(seen).sort().map(function (k) {
+					return { id: k, label: k || "—" };
+				});
+			} },
 	},
 	{
 		key: "recipient", label: __("Recipient / Reference"),
 		sort: function (r) {
 			return kefiya.outbox_recipient(r).toLowerCase();
 		},
+		filter: { type: "text",
+			value: function (r) {
+				return [r.name, kefiya.outbox_recipient(r)].concat(
+					(r.items || []).map(function (i) {
+						return (i.purpose || "") + " " + (i.recipient_iban || "");
+					})).join(" ");
+			} },
 	},
 	{
 		key: "due", label: __("Due on"),
 		// No date means "as soon as possible", which is sooner than any date.
 		sort: function (r) { return r.execution_date || "0000-00-00"; },
+		filter: { type: "choice",
+			value: function (r, today) {
+				return (!r.execution_date || r.execution_date <= today)
+					? "now" : "later";
+			},
+			options: function () {
+				return [{ id: "now", label: __("Due by today") },
+					{ id: "later", label: __("Later") }];
+			} },
 	},
 	{
 		key: "amount", label: __("Amount"), right: true,
 		sort: function (r) { return Number(r.total_amount || 0); },
+		filter: { type: "min",
+			value: function (r) { return Number(r.total_amount || 0); } },
 	},
 	{
 		// The original receipt, counted where the payment is looked at. It is
@@ -57,12 +97,61 @@ kefiya.OUTBOX_COLUMNS = [
 		// Business Trip and never moves.
 		key: "receipt", label: __("Receipts"), right: true,
 		sort: function (r) { return Number(r.receipts || 0); },
+		filter: { type: "choice",
+			value: function (r) { return Number(r.receipts || 0) ? "with" : "without"; },
+			options: function () {
+				return [{ id: "with", label: __("With receipt") },
+					{ id: "without", label: __("Without receipt") }];
+			} },
 	},
 	{
 		key: "note", label: __("Remark", null, "Kefiya Transfer"),
 		sort: function (r) { return (r.blocked || "").toLowerCase(); },
+		filter: { type: "choice",
+			value: function (r) {
+				return (r.blocked || r.short || (r.doubles || []).length)
+					? "stuck" : "free";
+			},
+			options: function () {
+				return [{ id: "free", label: __("Nothing in the way") },
+					{ id: "stuck", label: __("Something in the way") }];
+			} },
 	},
 ];
+
+//: The states, in the order an order lives through them, for the filter.
+kefiya.OUTBOX_STATES = ["draft", "approved", "vop", "hold", "failed", "bank",
+	"sent"];
+
+//: One row per state, only to name it the way the list does.
+kefiya.OUTBOX_STATE_SAMPLE = {
+	draft: { docstatus: 0 },
+	approved: { docstatus: 1, status: "Approved" },
+	vop: { docstatus: 1, vop_pending: 1 },
+	hold: { docstatus: 1, on_hold: 1 },
+	failed: { docstatus: 1, status: "Failed" },
+	bank: { docstatus: 1, status: "Scheduled at Bank" },
+	sent: { docstatus: 1, status: "Sent" },
+};
+
+//: Does a row pass every column filter? filters = {column key: value}:
+//: a list for "set", a string for "choice" and "text", a number for "min".
+kefiya.outbox_passes = function (r, filters, today) {
+	filters = filters || {};
+	return kefiya.OUTBOX_COLUMNS.every(function (c) {
+		const want = filters[c.key];
+		if (!c.filter || want === undefined || want === null || want === ""
+				|| (Array.isArray(want) && !want.length)) return true;
+		const have = c.filter.value(r, today);
+		if (c.filter.type === "set") return want.indexOf(have) !== -1;
+		if (c.filter.type === "text") {
+			return String(have).toLowerCase().indexOf(
+				String(want).toLowerCase()) !== -1;
+		}
+		if (c.filter.type === "min") return Number(have) >= Number(want);
+		return String(have) === String(want);
+	});
+};
 
 //: The state of an order in one word, plus the colours it is shown in and the
 //: rank it sorts by. The rank follows the life of an order rather than the
@@ -263,16 +352,9 @@ kefiya.payment_outbox = function (root) {
 	if (!root) return null;
 	kefiya.outbox_style(root);
 
-	// Two parts: the orders waiting to be sent, and below them the standing
-	// orders -- the ones kept here place some of those orders. Each draws into
-	// its own element, because render() below rewrites its element on every
-	// draw and would take the other part with it.
-	const host = root;
-	host.innerHTML = "<div class='zk-main'></div><div class='zk-so'></div>";
-	root = host.querySelector(".zk-main");
-	if (kefiya.standing_orders_panel) {
-		kefiya.standing_orders_panel(host.querySelector(".zk-so"));
-	}
+	// The orders waiting to be sent, and nothing else. The standing orders
+	// have a page of their own (kefiya.standing_orders_panel), asked for on
+	// 18.12.2026: two lists on one page, and a tick to tell them apart.
 
 	const esc = frappe.utils.escape_html;
 	const kept = kefiya.outbox_settings.read();
@@ -281,7 +363,9 @@ kefiya.payment_outbox = function (root) {
 		rows: [], payers: [], funds: {}, can: {}, today: "",
 		query: "", selected: {},
 		showSent: !!kept.show_sent,
-		standingOnly: !!kept.standing_only,
+		filters: kept.filters || {},
+		// The filter whose choices are open, kept over a redraw.
+		openFilter: null,
 		sortBy: kept.sort_by || null,
 		sortDir: kept.sort_dir === "desc" ? "desc" : "asc",
 		busy: false,
@@ -327,6 +411,32 @@ kefiya.payment_outbox = function (root) {
 		return r.docstatus === 1 ? !!view.can.submit : !!view.can.write;
 	}
 
+	// Why this order cannot go out as it stands, one reason per line -- the
+	// row's tooltip. The same words the server answers with: held back, not
+	// due yet, payee check open, the bank's limit used up, not covered, or
+	// apparently paid already in another order.
+	function whyNot(r) {
+		const out = [];
+		if (r.blocked) out.push(r.blocked);
+		if (r.short === "limit") {
+			out.push(r.short_reason || __("Over the bank's limit"));
+		} else if (r.short === "funds") {
+			out.push(r.short_reason || __("More than the account still carries"));
+		}
+		if ((r.doubles || []).length) {
+			out.push(__("Possibly a double payment: same recipient, amount and purpose as {0}.",
+				[r.doubles.join(", ")]));
+		}
+		return out;
+	}
+
+	function rowTitle(r) {
+		const reasons = whyNot(r);
+		if (!reasons.length) return __("Open this order");
+		return __("Cannot go out as it stands:") + "\n• "
+			+ reasons.join("\n• ") + "\n\n" + __("Open this order");
+	}
+
 	function splitButton(r) {
 		if (!maySplit(r)) return "";
 		const why = r.short === "limit"
@@ -366,7 +476,7 @@ kefiya.payment_outbox = function (root) {
 		kefiya.outbox_settings.write({
 			sort_by: view.sortBy, sort_dir: view.sortDir,
 			show_sent: view.showSent ? 1 : 0,
-			standing_only: view.standingOnly ? 1 : 0,
+			filters: view.filters,
 		});
 	}
 
@@ -380,8 +490,7 @@ kefiya.payment_outbox = function (root) {
 			// nothing in a stored script notices; here every one of them is a
 			// source string with a translation a test reads.
 			method: "kefiya.utils.outbox.outbox_data",
-			args: { q: view.query, show_sent: view.showSent ? 1 : 0,
-				standing_only: view.standingOnly ? 1 : 0 },
+			args: { q: view.query, show_sent: view.showSent ? 1 : 0 },
 		}).then(function (r) {
 			const m = (r && r.message) || {};
 			view.rows = m.rows || [];
@@ -407,14 +516,21 @@ kefiya.payment_outbox = function (root) {
 		});
 	}
 
+	// The rows the column filters let through.
+	function visible() {
+		return view.rows.filter(function (r) {
+			return kefiya.outbox_passes(r, view.filters, view.today);
+		});
+	}
+
 	function sorted() {
-		if (!view.sortBy) return view.rows.slice();
+		if (!view.sortBy) return visible();
 		const column = kefiya.OUTBOX_COLUMNS.find(function (c) {
 			return c.key === view.sortBy;
 		});
-		if (!column) return view.rows.slice();
+		if (!column) return visible();
 		const sign = view.sortDir === "desc" ? -1 : 1;
-		return view.rows.slice().sort(function (a, b) {
+		return visible().sort(function (a, b) {
 			const x = column.sort(a);
 			const y = column.sort(b);
 			if (x < y) return -sign;
@@ -477,11 +593,8 @@ kefiya.payment_outbox = function (root) {
 		h += "<label class='zk-chk'><input type='checkbox' data-act='sent'"
 			+ (view.showSent ? " checked" : "") + "> "
 			+ __("show sent") + "</label>";
-		// Orders a standing order placed, and only those.
-		h += "<label class='zk-chk'><input type='checkbox' data-act='standing'"
-			+ (view.standingOnly ? " checked" : "") + "> "
-			+ __("only standing orders") + "</label>";
-		h += "<button data-act='reload'>" + __("Refresh") + "</button></div>";
+		// No "Refresh": the browser reloads the page.
+		h += "</div>";
 		return h;
 	}
 
@@ -496,6 +609,70 @@ kefiya.payment_outbox = function (root) {
 		}
 		return "<span class='zk-doc' title=\"" + esc(__("Open the order to"
 			+ " see the receipts")) + "\">\u{1F4CE} " + count + "</span>";
+	}
+
+	// One control above each column: the state as several choices, the
+	// account, due and receipt as one, recipient as text, amount as a lower
+	// bound. Kept in the user settings like the sort order.
+	function filterRow() {
+		let h = "<tr class='zk-filters'><th class='zk-cx'></th>";
+		kefiya.OUTBOX_COLUMNS.forEach(function (c) {
+			const f = c.filter;
+			const want = view.filters[c.key];
+			h += "<th>";
+			if (f && f.type === "set") {
+				const chosen = Array.isArray(want) ? want : [];
+				h += "<details data-filter-set='" + esc(c.key) + "'"
+					+ (view.openFilter === c.key ? " open" : "") + ">"
+					+ "<summary>" + esc(chosen.length
+						? f.options(view.rows).filter(function (o) {
+							return chosen.indexOf(o.id) !== -1;
+						}).map(function (o) { return o.label; }).join(", ")
+						: __("All")) + "</summary><div class='zk-fset'>"
+					+ f.options(view.rows).map(function (o) {
+						return "<label><input type='checkbox' data-fset='"
+							+ esc(c.key) + "' value='" + esc(o.id) + "'"
+							+ (chosen.indexOf(o.id) !== -1 ? " checked" : "")
+							+ "> " + esc(o.label) + "</label>";
+					}).join("") + "</div></details>";
+			} else if (f && f.type === "choice") {
+				h += "<select data-filter='" + esc(c.key) + "'><option value=''>"
+					+ esc(__("All")) + "</option>"
+					+ f.options(view.rows).map(function (o) {
+						return "<option value='" + esc(o.id) + "'"
+							+ (String(want || "") === o.id ? " selected" : "")
+							+ ">" + esc(o.label) + "</option>";
+					}).join("") + "</select>";
+			} else if (f && (f.type === "text" || f.type === "min")) {
+				h += "<input data-filter='" + esc(c.key) + "'"
+					+ (f.type === "min"
+						? " type='number' step='0.01' placeholder='"
+							+ esc(__("from")) + "'"
+						: " placeholder='" + esc(__("Filter")) + "'")
+					+ " value=\"" + esc(want === undefined || want === null
+						? "" : String(want)) + "\">";
+			}
+			h += "</th>";
+		});
+		return h + "</tr>";
+	}
+
+	function setFilter(key, value) {
+		if (value === "" || value === null
+				|| (Array.isArray(value) && !value.length)) {
+			delete view.filters[key];
+		} else {
+			view.filters[key] = value;
+		}
+		// What is filtered out is no longer selected: Send would otherwise
+		// carry orders nobody sees.
+		const shown = {};
+		visible().forEach(function (r) { shown[r.name] = 1; });
+		Object.keys(view.selected).forEach(function (name) {
+			if (!shown[name]) delete view.selected[name];
+		});
+		remember();
+		render();
 	}
 
 	function table() {
@@ -514,7 +691,7 @@ kefiya.payment_outbox = function (root) {
 					+ " the default order.")) + "\">"
 				+ esc(c.label) + arrow(c.key) + "</th>";
 		});
-		h += "</tr></thead><tbody>";
+		h += "</tr>" + filterRow() + "</thead><tbody>";
 
 		sorted().forEach(function (r) {
 			const st = kefiya.outbox_state(r);
@@ -544,7 +721,7 @@ kefiya.payment_outbox = function (root) {
 			}
 
 			h += "<tr class='zk-row' data-n='" + esc(r.name) + "' tabindex='0'"
-				+ " title=\"" + esc(__("Open this order")) + "\">"
+				+ " title=\"" + esc(rowTitle(r)) + "\">"
 				+ "<td class='zk-cx'><input type='checkbox' data-pick='"
 					+ esc(r.name) + "'"
 					+ (view.selected[r.name] ? " checked" : "") + "></td>"
@@ -568,6 +745,10 @@ kefiya.payment_outbox = function (root) {
 								+ esc(__("More than the account still carries"))
 								+ "</div>"
 							: "")
+					+ ((r.doubles || []).length
+						? "<div style='color:#A32D2D'>"
+							+ esc(__("Possibly a double payment")) + "</div>"
+						: "")
 					+ (r.instant_payment
 						? "<div>" + __("Instant payment") + "</div>" : "")
 					+ splitButton(r)
@@ -668,17 +849,11 @@ kefiya.payment_outbox = function (root) {
 				};
 				return;
 			}
-			if (act === "standing") {
-				el.onchange = function () {
-					view.standingOnly = el.checked;
-					remember();
-					load();
-				};
-				return;
-			}
 			if (act === "all") {
 				el.onchange = function () {
-					view.rows.forEach(function (r) {
+					// What is listed -- a filtered-out order is not selected
+					// behind the person's back.
+					visible().forEach(function (r) {
 						if (el.checked) view.selected[r.name] = true;
 						else delete view.selected[r.name];
 					});
@@ -698,6 +873,34 @@ kefiya.payment_outbox = function (root) {
 			};
 		});
 
+		root.querySelectorAll("[data-filter]").forEach(function (el) {
+			const key = el.getAttribute("data-filter");
+			// stopPropagation: the desk binds single keys as shortcuts.
+			el.onkeydown = function (e) {
+				e.stopPropagation();
+				if (e.key === "Enter") setFilter(key, el.value);
+			};
+			el.onchange = function () { setFilter(key, el.value); };
+		});
+		root.querySelectorAll("details[data-filter-set]").forEach(function (d) {
+			d.ontoggle = function () {
+				if (d.open) view.openFilter = d.getAttribute("data-filter-set");
+				else if (view.openFilter === d.getAttribute("data-filter-set")) {
+					view.openFilter = null;
+				}
+			};
+		});
+		root.querySelectorAll("[data-fset]").forEach(function (el) {
+			el.onchange = function () {
+				const key = el.getAttribute("data-fset");
+				const chosen = [];
+				root.querySelectorAll("[data-fset='" + key + "']:checked")
+					.forEach(function (x) { chosen.push(x.value); });
+				view.openFilter = key;
+				setFilter(key, chosen);
+			};
+		});
+
 		root.querySelectorAll("th.zk-sortable").forEach(function (th) {
 			th.onclick = function () { sortBy(th.getAttribute("data-col")); };
 		});
@@ -707,7 +910,7 @@ kefiya.payment_outbox = function (root) {
 				e.preventDefault();
 				e.stopPropagation();
 				kefiya.offer_split(b.getAttribute("data-split"),
-					{ changed: load });
+					{ changed: load, sendNow: sendNow });
 			};
 		});
 
@@ -750,7 +953,6 @@ kefiya.payment_outbox = function (root) {
 	}
 
 	function act_on(act) {
-		if (act === "reload") return load();
 		if (act === "new") return newTransfer();
 		if (act === "approve") return approve();
 		if (act === "delete") return remove();
@@ -766,6 +968,7 @@ kefiya.payment_outbox = function (root) {
 			payers: view.payers,
 			canWrite: !!view.can.write,
 			canSplit: maySplit(r),
+			sendNow: sendNow,
 			funds: view.funds[r.kefiya_login] || null,
 			onChanged: load,
 		});
@@ -911,6 +1114,19 @@ kefiya.payment_outbox = function (root) {
 					load().then(function () { send(); });
 				});
 			});
+	}
+
+	// A part of a split that is due today, sent straight from the box that
+	// reported the split: selected alone and sent the ordinary way -- the same
+	// confirmation, approval and TAN as pressing Send on it in the list.
+	function sendNow(name) {
+		return load().then(function () {
+			if (!rowOf(name)) return;
+			view.selected = {};
+			view.selected[name] = true;
+			render();
+			send();
+		});
 	}
 
 	function send() {
@@ -1085,6 +1301,7 @@ kefiya.payment_outbox = function (root) {
 					handToBank(m.names || names, login, 1);
 				},
 				changed: load,
+				sendNow: sendNow,
 			});
 		} else if (outcome === "error" && m.not_due_yet) {
 			// Kept here for a later day: offered to pay it today, then sent
@@ -1113,7 +1330,7 @@ kefiya.payment_outbox = function (root) {
 				&& kefiya.limit_way_out) {
 			// Over the bank's limit: the refusal comes with a table of parts
 			// to edit and place, rather than a sum to work out by hand.
-			kefiya.limit_way_out(m, { changed: load });
+			kefiya.limit_way_out(m, { changed: load, sendNow: sendNow });
 		} else if (outcome === "error") {
 			frappe.msgprint({ title: __("Not sent"), indicator: "red",
 				message: esc(m.message || "") });

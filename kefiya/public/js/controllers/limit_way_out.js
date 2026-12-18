@@ -226,14 +226,10 @@ kefiya.limit_way_out = function (answer, opts) {
 					return;
 				}
 				d.hide();
-				frappe.msgprint({ title: __("Order split"), indicator: "green",
-					message: (res.cancelled
-						? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)])
-							+ "</p>" : "")
-						+ "<p>" + __("{0} drafts: {1}. Approve and send each of"
-							+ " them on its day.", [res.documents.length,
-							res.documents.map(esc).join(", ")]) + "</p>" });
-				if (opts.changed) opts.changed();
+				// The parts come back in date order; the first is the
+				// earliest, and the box offers to send it now if it is due.
+				const days = parts.map(function (p) { return p.date; }).sort();
+				kefiya.split_done(res, days[0], opts);
 			});
 		};
 		if (!info.approved) { go(false); return; }

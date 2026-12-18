@@ -38,12 +38,18 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 			return this.dialog;
 		}
 
-		this.dialog = new frappe.ui.Dialog({
+		// Bound to THIS window, not to this.dialog. A new window can take
+		// this.dialog's place while the old one is still fading out, and the
+		// old one's onhide then emptied the reference to the new one: its
+		// "Close" called hide() on nothing and only the x still worked
+		// (18.12.2026).
+		const dialog = new frappe.ui.Dialog({
 			title: title || __("Bank transfer session"),
 			size: "large",
 			primary_action_label: __("Close"),
-			primary_action: () => this.dialog.hide(),
+			primary_action: () => dialog.hide(),
 		});
+		this.dialog = dialog;
 
 		this.dialog.$body.html(`
 			<div class="kefiya-progress">
@@ -71,7 +77,12 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 		this.$prompt = this.dialog.$body.find(".kefiya-progress-prompt");
 		this.install_capture();
 
-		this.dialog.onhide = () => {
+		dialog.onhide = () => {
+			// Only if it is still the current window: an older one closing
+			// late must not take the newer one's question and reference.
+			if (this.dialog !== dialog) {
+				return;
+			}
 			// Closing the window ends the question in it as well -- the same
 			// as closing a separate box used to: a release wait stops asking.
 			this.clear_prompt();
@@ -229,7 +240,11 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 	 *                            question is cleared before it runs, as
 	 *                            frappe.prompt hides before its callback
 	 * @param {string}   title    window title
-	 * @param {Object}   opts     primary_label, keep_open
+	 * @param {Object}   opts     primary_label, keep_open, sole_exit: the
+	 *                            question's button is the only way out --
+	 *                            the window's own "Close" and its x are
+	 *                            hidden while it is open, and the button
+	 *                            closes the window after answering
 	 */
 	prompt: function (fields, onSubmit, title, opts) {
 		opts = opts || {};
@@ -252,6 +267,10 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 			.text(opts.primary_label || __("Submit"));
 		$("<div>").css("margin-top", "8px").append($btn).appendTo($box);
 		this.$prompt.show();
+		// One way out, not three. A release wait showed "Stop waiting",
+		// "Close" and the x side by side (18.12.2026): all three ended the
+		// wait, and nothing said so.
+		this.set_exits(!opts.sole_exit);
 
 		const box = {
 			$wrapper: $box,
@@ -277,6 +296,9 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 				box.hide();
 			}
 			onSubmit(values, box);
+			if (opts.sole_exit) {
+				self.hide();
+			}
 		});
 		// Enter in the TAN field answers, as it did in the separate box.
 		$box.on("keydown", "input", (e) => {
@@ -291,10 +313,24 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 		return box;
 	},
 
+	/** Show or hide the window's own ways out ("Close" and the x). */
+	set_exits: function (shown) {
+		if (!this.dialog || !this.dialog.$wrapper) {
+			return;
+		}
+		const $close = this.dialog.$wrapper.find(
+			".modal-header .btn-modal-close, .modal-header [data-dismiss='modal']");
+		const $primary = this.dialog.get_primary_btn
+			? this.dialog.get_primary_btn() : $();
+		$close.toggle(!!shown);
+		$primary.toggle(!!shown);
+	},
+
 	/** Take the open question away; the log stays. */
 	clear_prompt: function () {
 		const box = this.active_box;
 		this.active_box = null;
+		this.set_exits(true);
 		if (box) {
 			box.$wrapper.trigger("hidden.bs.modal");
 			box.$wrapper.remove();

@@ -124,7 +124,7 @@ Not saved,Nicht gespeichert
 The transfer could not be saved.,Die Überweisung konnte nicht gespeichert werden.
 Please choose a paying account.,Bitte ein abgehendes Konto wählen.
 When,Wann
-Order state,Zustand
+Order state,Status
 Recipient / Reference,Empfänger / Verwendungszweck
 Due on,Fällig
 Failed to send,Fehlgeschlagen
@@ -1140,3 +1140,22 @@ More than the account still carries,Mehr als das Konto noch hergibt
 Split this order into parts,Diesen Auftrag in Teile aufteilen
 {0} fits the bank's limit and the account. It can be split all the same.,{0} passt in das Banklimit und auf das Konto. Aufteilen geht trotzdem.
 Entered again from {0} to be paid in {1} parts.,"Neu angelegt aus {0}, um in {1} Teilen bezahlt zu werden."
+"Possibly a double payment: same recipient, amount and purpose as {0}.","Möglicherweise doppelt: gleicher Empfänger, Betrag und Verwendungszweck wie {0}."
+Cannot go out as it stands:,So kann der Auftrag nicht hinausgehen:
+Possibly a double payment,Möglicherweise doppelt
+"{0} is more than the account still carries: {1} available (balance and overdraft, less what is already on its way).","{0} ist mehr, als das Konto noch hergibt: {1} verfügbar (Saldo und Dispo, abzüglich dessen, was schon unterwegs ist)."
+Due by today,Fällig bis heute
+Later,Später
+With receipt,Mit Beleg
+Without receipt,Ohne Beleg
+Nothing in the way,Nichts im Weg
+Something in the way,Etwas im Weg
+from,ab
+Filter,Filter
+Approve and send the first part now,Ersten Teil jetzt freigeben und senden
+Open the first part,Ersten Teil öffnen
+Stop waiting and close,Nicht mehr warten und schließen
+"If you stop waiting, a release you give in the app afterwards still counts: the bank carries out the order, and it is marked as sent when the account is fetched next. Do not send it again.","Auch wenn Sie nicht mehr warten, gilt eine spätere Freigabe in der App: Die Bank führt den Auftrag aus, und er wird beim nächsten Kontoabruf als gesendet markiert. Senden Sie ihn nicht noch einmal."
+Fetching the current bookings of this account …,Die aktuellen Buchungen dieses Kontos werden abgerufen …
+Checked again after fetching the account.,Nach dem Abruf des Kontos erneut geprüft.
+After the fetch the account covers this order.,Nach dem Abruf deckt das Konto diesen Auftrag.

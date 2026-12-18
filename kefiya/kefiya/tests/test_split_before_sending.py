@@ -141,5 +141,45 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         self.assertIn("reopen: reopen ? 1 : 0", dialog)
 
 
+class TestTheFirstPartCanGoAtOnce(unittest.TestCase):
+    """After a split the box said "approve and send each on its day" and
+    nothing else (18.12.2026); the part due today had to be found in the
+    list."""
+
+    def test_the_box_offers_to_send_it(self):
+        source = _read("public", "js", "controllers", "split_offer.js")
+        self.assertIn("kefiya.split_done = function", source)
+        self.assertIn("if (dueNow && opts.sendNow)", source)
+
+    def test_both_dialogs_report_through_it(self):
+        for name in ("limit_way_out.js", "funds_way_out.js"):
+            source = _read("public", "js", "controllers", name)
+            self.assertIn("kefiya.split_done(res,", source, name)
+
+    def test_the_list_sends_it_the_ordinary_way(self):
+        source = _read("public", "js", "controllers", "payment_outbox.js")
+        body = source.split("function sendNow(name) {")[1].split("\n\t}")[0]
+        self.assertIn("view.selected[name] = true;", body)
+        self.assertIn("send();", body)
+
+
+class TestNotCoveredFetchesTheAccount(unittest.TestCase):
+    """18.12.2026: "wenn der Kontostand fuer eine Ueberweisung nicht
+    ausreicht, rufe die aktuellen Buchungen dieses Kontos ab"."""
+
+    def test_the_dialog_fetches_that_account_only(self):
+        source = _read("public", "js", "controllers", "funds_way_out.js")
+        self.assertIn("if (m.over_funds) fetchAndCheck();", source)
+        self.assertIn("only: [login],", source)
+        self.assertIn('method: "kefiya.utils.funds_way_out.covered"', source)
+
+    def test_the_check_again_is_the_send_s_check(self):
+        source = _read("utils", "funds_way_out.py")
+        body = source.split("def covered(")[1].split("@frappe.whitelist()")[0]
+        self.assertIn("funds_check.check(docs, _bank_holds_the_date(docs[0]))",
+                      body)
+        self.assertIn('ptype="read"', body)
+
+
 if __name__ == "__main__":
     unittest.main()

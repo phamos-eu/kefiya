@@ -139,7 +139,9 @@ class TestTheWiring(unittest.TestCase):
 
     def test_the_page_opens_the_table(self):
         page = _read("public", "js", "controllers", "payment_outbox.js")
-        self.assertIn("kefiya.limit_way_out(m, { changed: load })", page)
+        self.assertIn(
+            "kefiya.limit_way_out(m, { changed: load, sendNow: sendNow })",
+            page)
         bundle = _read("public", "js", "kefiya.bundle.js")
         self.assertIn('import "./controllers/limit_way_out";', bundle)
 
