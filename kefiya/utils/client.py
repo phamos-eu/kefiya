@@ -143,8 +143,22 @@ def import_depot_holdings(securities_account):
     return refresh_one_depot(depot.kefiya_login, depot.as_dict(), controller)
 
 
+#: What a fetch by hand reads (18.12.2026: "Alles abrufen" beside
+#: "Girokonten abrufen", to get the important figures fast).
+#:   FETCH_ALL           bookings and everything the bank offers besides
+#:   FETCH_TRANSACTIONS  bookings and the balance -- what a transfer is
+#:                       checked against -- and nothing else
+FETCH_ALL = "all"
+FETCH_TRANSACTIONS = "transactions"
+FETCH_SCOPES = (FETCH_ALL, FETCH_TRANSACTIONS)
+
+
+def _fetch_scope(scope):
+    return scope if scope in FETCH_SCOPES else FETCH_ALL
+
+
 @frappe.whitelist()
-def get_fetch_groups():
+def get_fetch_groups(include_all: int | str = 0):
     """Group the logins into sets that may be fetched in parallel.
 
     A collective fetch of 54 logins runs for roughly twelve minutes because it
@@ -165,7 +179,10 @@ def get_fetch_groups():
     the time.
 
     Logins excluded from fetching, or without an account IBAN, are left out
-    entirely: they would only add failures.
+    entirely: they would only add failures. So are those their fetch rhythm
+    says are not due -- unless ``include_all`` is set: "Alles abrufen" asks
+    for every access, loans, guarantees and depots included, whatever their
+    rhythm or exclusion says (18.12.2026).
 
     :return: list of groups, each {"key", "logins": [name, ...]}; no
         credentials are exposed -- the key is a hash, not the login.
@@ -184,9 +201,14 @@ def get_fetch_groups():
         limit_page_length=0,
     )
 
+    from frappe.utils import cint
+
+    everything = cint(include_all)
     groups = {}
     for row in rows:
-        if row.get("skip_fetch") or not row.get("account_iban"):
+        if not row.get("account_iban"):
+            continue
+        if row.get("skip_fetch") and not everything:
             continue
         # Und was heute nicht an der Reihe ist. Die Volksbank verlangt je
         # Auftrag eine Freigabe in ihrer App, und vierzehn ihrer dreissig
@@ -194,7 +216,7 @@ def get_fetch_groups():
         # Geschaeftsanteile, Avale, ruhende Konten. Jeder Lauf kostete fuer
         # sie eine Freigabe und brachte nichts. Siehe fetch_rhythm; von Hand
         # bleibt jedes Konto jederzeit abrufbar.
-        if not fetch_rhythm.due_now(row):
+        if not everything and not fetch_rhythm.due_now(row):
             continue
         # The BLZ alone would merge two different accesses at the same bank,
         # and the FinTS login is a credential -- hash the pair instead of
@@ -212,8 +234,12 @@ def get_fetch_groups():
     ]
 
 
-@frappe.whitelist()
-def start_fetch_group(logins, user_scope=None):
+# POST only: it queues a bank fetch, which a GET must not do (no CSRF check,
+# and Semgrep's whitelisted-side-effect-on-get). frappe.call posts anyway.
+@frappe.whitelist(methods=["POST"])
+def start_fetch_group(logins: str | list, user_scope: str | None = None,
+                      scope: str | None = None,
+                      include_all: int | str = 0):
     """Hand one bank access to a worker and return before it has finished.
 
     fetch_group talks to the bank for as long as the access has accounts --
@@ -248,6 +274,8 @@ def start_fetch_group(logins, user_scope=None):
         frappe.has_permission("Kefiya Login", ptype="write", doc=name,
                               throw=True)
 
+    from frappe.utils import cint
+
     run = frappe.generate_hash(length=12)
 
     # One run per access at a time, decided on the server. The browser's own
@@ -275,6 +303,8 @@ def start_fetch_group(logins, user_scope=None):
             logins=ordered,
             user_scope=user_scope,
             run=run,
+            scope=_fetch_scope(scope),
+            include_all=cint(include_all),
         )
     except Exception:
         # Not queued, so nothing will ever release it.
@@ -330,7 +360,9 @@ def _release_fetch(logins, run):
 
 
 @frappe.whitelist()
-def fetch_group(logins, user_scope=None, run=None):
+def fetch_group(logins: str | list, user_scope: str | None = None,
+                run: str | None = None, scope: str | None = None,
+                include_all: int | str = 0):
     """Fetch every login of ONE bank access through a single FinTS dialog.
 
     The counterpart to get_fetch_groups(): that one says which logins may be
@@ -400,7 +432,9 @@ def fetch_group(logins, user_scope=None, run=None):
                     time.sleep(luft)
 
                 try:
-                    results[name] = fetch_all(name, user_scope)
+                    results[name] = fetch_all(
+                        name, user_scope, fetch_scope=scope,
+                        include_all=include_all)
                     if results[name].get("tan_required"):
                         held = name
                     _say(run, name, results[name])
@@ -791,7 +825,8 @@ def _short_reason(exc, limit=180):
 
 
 @frappe.whitelist()
-def fetch_all(kefiya_login: str, user_scope: str | None = None):
+def fetch_all(kefiya_login: str, user_scope: str | None = None,
+              fetch_scope: str | None = None, include_all: int | str = 0):
     """Fetch everything the bank offers for one login in a single action.
 
     Runs the real transaction import first (the "Umsaetze"), then best-effort
@@ -822,7 +857,12 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None):
         frappe.has_permission("Kefiya Login", ptype="write",
                               doc=kefiya_login, throw=True)
 
-        if frappe.db.get_value("Kefiya Login", kefiya_login, "skip_fetch"):
+        from frappe.utils import cint
+
+        # "Vom Abruf ausnehmen" holds for every run but the one that asks for
+        # everything (include_all, "Alles abrufen").
+        if not cint(include_all) and frappe.db.get_value(
+                "Kefiya Login", kefiya_login, "skip_fetch"):
             return {
                 "transactions": {"status": "skipped"},
                 "skipped": True,
@@ -844,6 +884,8 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None):
             "planned": None,
             "statements": None,
             "credit_card": None,
+            # What was asked for: everything, or the bookings and the balance.
+            "scope": _fetch_scope(fetch_scope),
             # So the log can say what this account is, and the reader can see
             # why a guarantee or a share deposit reports no running balance.
             "account_kind": account_kind.kind_of(kefiya_login),
@@ -912,12 +954,13 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None):
             "new_count": len(created),
         }
 
-        return fetch_extras(kefiya_login, kefiya_import, summary,
-                            user_scope=scope)
+        return fetch_extras(
+            kefiya_login, kefiya_import, summary, user_scope=scope,
+            only_balance=_fetch_scope(fetch_scope) == FETCH_TRANSACTIONS)
 
 
 def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
-                 user_scope=None):
+                 user_scope=None, only_balance=False):
     """Everything a fetch reads besides the bookings, best effort each.
 
     Balance, pending entries, depot, dated debits and transfers, standing
@@ -935,6 +978,9 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
 
     :param include_depots: False where the caller fetches the depots by its
         own rhythm, as the nightly run does (_fetch_due_depots)
+    :param only_balance: the balance and nothing else -- "Girokonten
+        abrufen" (FETCH_TRANSACTIONS) wants the bookings and what a transfer
+        is checked against, fast
     :param user_scope: the page of a fetch by hand; None when unattended
     :return: the summary, filled in
     """
@@ -978,6 +1024,8 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
             "reason": summary["balance"].get("reason"),
             "hidden": 1,
         }
+    if only_balance:
+        return summary
 
     # 2b) Pending entries (vorgemerkte Umsaetze) -> the forecast table.
     #     A pending entry is a payment the bank accepted but has not booked

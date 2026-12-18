@@ -79,3 +79,46 @@ kefiya.split_done = function (res, firstDay, opts) {
 	if (opts.changed) opts.changed();
 	return d;
 };
+
+// A collective order into one order per payment (order_split.
+// into_single_orders), asked for on 18.12.2026: one booking over the total
+// tells the bookkeeping nothing. row: the order as the list knows it (name,
+// docstatus, items). Asks first -- and says so when an approved order is
+// cancelled and entered again.
+kefiya.unbundle_order = function (row, opts) {
+	opts = opts || {};
+	const esc = frappe.utils.escape_html;
+	const items = (row && row.items) || [];
+	if (!row || items.length < 2) return;
+	const list = "<ul style='margin-top:8px'>" + items.map(function (i) {
+		return "<li>" + esc(i.recipient_name || "") + " · "
+			+ esc(format_currency(Number(i.amount || 0))) + "</li>";
+	}).join("") + "</ul>";
+	const question = (row.docstatus === 1
+		? __("{0} is approved. It will be cancelled and entered again as {1} drafts, one per payment. Each of them has to be approved and sent again. Continue?",
+			[esc(row.name), items.length])
+		: __("Split {0} into {1} orders, one per payment?",
+			[esc(row.name), items.length])) + list;
+	frappe.confirm(question, function () {
+		frappe.call({
+			method: "kefiya.utils.order_split.into_single_orders",
+			args: { transfer_name: row.name,
+				reopen: row.docstatus === 1 ? 1 : 0 },
+			freeze: true,
+		}).then(function (r) {
+			const res = (r && r.message) || {};
+			if (res.status !== "ok") {
+				frappe.msgprint({ title: __("Not split"), indicator: "red",
+					message: esc(res.message || "") });
+				return;
+			}
+			frappe.msgprint({ title: __("Split into single orders"),
+				indicator: "green",
+				message: (res.cancelled
+					? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)])
+						+ "</p>" : "")
+					+ "<p>" + esc(res.documents.join(", ")) + "</p>" });
+			if (opts.changed) opts.changed();
+		});
+	});
+};

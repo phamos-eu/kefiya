@@ -406,3 +406,18 @@ def advice(verdict, overrides=None):
 
 def _text(value):
     return "" if value is None else str(value).strip()
+
+
+#: "Auftrag wegen Doppeleinreichung abgelehnt": the bank already holds this
+#: very order.
+DOUBLE_SUBMISSION = "9390"
+
+
+def refused_as_double(lines):
+    """Did the bank refuse an order because it already has it?
+
+    :param lines: (code, text, reference) as the client keeps them
+        (fints_vop_client: last_said)
+    """
+    return any(str(line[0] or "") == DOUBLE_SUBMISSION
+               for line in (lines or ()) if line)

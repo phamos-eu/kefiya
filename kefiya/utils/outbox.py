@@ -331,15 +331,40 @@ def _funds_for_reader(standings):
         account = standings[login]
         if not account or account["why"]:
             continue
-        out[login] = {
+        out[login] = dict({
             "balance": flt(account["balance"]),
             "credit_line": flt(account["credit_line"]),
             "available": account["available"],
             "in_flight": account["in_flight"],
             "left": account["left"],
             "as_of": str(account["fetched_at"]),
-        }
+        }, **_limit_today(login, account["left"]))
     return out
+
+
+def _limit_today(login, left):
+    """What the bank's limit still lets this account send today, and the
+    most a transfer from it can be right now: the smaller of what the
+    account carries and what the limit leaves (asked for on 18.12.2026).
+
+    :return: {"limit", "limit_type", "limit_used", "limit_left", "max"};
+        limit None where no limit is known -- then the account decides alone
+    """
+    from frappe.utils import flt, nowdate
+
+    from kefiya.utils.transfer_limit import _limit_of, _room_function
+
+    known = _limit_of(login)
+    if not known:
+        return {"limit": None, "limit_type": None, "limit_used": None,
+                "limit_left": None, "max": left}
+    amount, limit_type, _days = known
+    # The same room the split table and the send count with: the window the
+    # limit covers, less what was sent to the bank in it.
+    room = flt(_room_function(exclude=[])(login, nowdate(), []))
+    return {"limit": amount, "limit_type": limit_type,
+            "limit_used": max(amount - room, 0), "limit_left": room,
+            "max": min(left, room)}
 
 
 def _mark_short(rows, standings, today):

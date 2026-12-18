@@ -27,27 +27,42 @@ frappe.provide("kefiya");
 
 	// What the account's figure is made of. f: the server's funds entry --
 	// there only for a reader who may see balances and a recent balance.
+	// What the figure is made of, one line each: the account, then the
+	// bank's limit where one is known.
 	function fundsDetail(f) {
-		return __("Balance {0}", [money(f.balance)])
+		const lines = [__("Balance {0}", [money(f.balance)])
 			+ (f.credit_line
 				? " · " + __("overdraft {0}", [money(f.credit_line)]) : "")
 			+ (f.in_flight
 				? " · " + __("already on its way {0}", [money(f.in_flight)])
 				: "")
-			+ (f.as_of
-				? " · " + __("as at {0}",
-					[frappe.datetime.str_to_user(f.as_of)]) : "");
+			+ " = " + __("available {0}", [money(f.left)])];
+		if (f.limit !== null && f.limit !== undefined) {
+			lines.push(__("Limit {0}", [money(f.limit)])
+				+ (f.limit_used
+					? " · " + __("already sent {0}", [money(f.limit_used)])
+					: "")
+				+ " = " + __("left of the limit {0}", [money(f.limit_left)]));
+		} else {
+			lines.push(__("No transfer limit known"));
+		}
+		if (f.as_of) {
+			lines.push(__("as at {0}", [frappe.datetime.str_to_user(f.as_of)]));
+		}
+		return lines.join("\n");
 	}
 
-	// "available ..." under the paying account: balance plus overdraft, less
-	// what has left since the balance was read -- the figure a send is
-	// checked against. Nothing without f: a zero would be a statement about
-	// money.
+	// The most one transfer from the paying account can be right now: the
+	// smaller of what the account carries (balance plus overdraft, less what
+	// is on its way) and what the bank's limit leaves today (18.12.2026).
+	// The figures behind it in the tooltip. Nothing without f: a zero would
+	// be a statement about money.
 	kefiya.outbox_funds_line = function (f) {
 		if (!f) return "";
+		const most = (f.max === undefined || f.max === null) ? f.left : f.max;
 		return "<div class='zk-sub' title=\"" + esc(fundsDetail(f)) + "\""
-			+ (f.left < 0 ? " style='color:#A32D2D'" : "") + ">"
-			+ esc(__("available {0}", [money(f.left)])) + "</div>";
+			+ (most < 0 ? " style='color:#A32D2D'" : "") + ">"
+			+ esc(__("at most {0}", [money(most)])) + "</div>";
 	};
 
 	// Why this order cannot go out as it stands, one reason per line. The
@@ -79,8 +94,9 @@ frappe.provide("kefiya");
 				+ reasons.join("\n• "));
 		}
 		if (f) {
-			parts.push(__("Available on the paying account: {0}",
-				[money(f.left)]) + "\n" + fundsDetail(f));
+			parts.push(__("At most from the paying account: {0}",
+				[money((f.max === undefined || f.max === null)
+					? f.left : f.max)]) + "\n" + fundsDetail(f));
 		}
 		parts.push(__("Open this order"));
 		return parts.join("\n\n");
@@ -108,5 +124,20 @@ frappe.provide("kefiya");
 			+ (r.short ? "btn-warning" : "btn-default")
 			+ "' data-split='" + esc(r.name) + "' title=\"" + esc(why) + "\">"
 			+ esc(__("Split")) + "</button></div>";
+	};
+	// A collective order can be split into one order per payment.
+	kefiya.outbox_may_unbundle = function (r, can) {
+		if (r.docstatus === 2 || r.status === "Sent"
+				|| r.status === "Scheduled at Bank") return false;
+		if ((r.items || []).length < 2) return false;
+		return r.docstatus === 1 ? !!(can || {}).submit : !!(can || {}).write;
+	};
+
+	kefiya.outbox_unbundle_button = function (r, can) {
+		if (!kefiya.outbox_may_unbundle(r, can)) return "";
+		return "<div><button class='btn btn-xs btn-default' data-unbundle='"
+			+ esc(r.name) + "' title=\""
+			+ esc(__("One order per payment, so the bookkeeping can tell them apart"))
+			+ "\">" + esc(__("Into single orders")) + "</button></div>";
 	};
 })();

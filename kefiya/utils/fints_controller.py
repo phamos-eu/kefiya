@@ -2714,6 +2714,28 @@ class FinTSController(TanSession):
                         said or "(the bank's lines were not recorded)"),
                     reference_doctype="Kefiya Login",
                     reference_name=self.kefiya_login.name)
+                # 9390, "double submission": the bank already holds this very
+                # order. Telling the person it was NOT sent invites the
+                # second payment the bank just refused (Sparkasse,
+                # 18.12.2026, 30.000,00 released in the app at 16:53 and sent
+                # again at 16:55). Said as it is, and the account noted for
+                # the fetch after sending: once the booking is in, the order
+                # is marked sent (transfers_seen_at_bank).
+                if fints_response.refused_as_double(getattr(
+                        self.fints_connection, "last_said", None)):
+                    from kefiya.utils import followup_fetch
+
+                    followup_fetch.note_sent(self.kefiya_login.name)
+                    frappe.throw(_(
+                        "The bank refused this order as a double submission"
+                        " (9390): it already holds the same order -- very"
+                        " probably from the release given before. Do NOT send"
+                        " it again. The account is fetched again shortly;"
+                        " once the booking is there, the order is marked as"
+                        " sent. Look in your online banking if in doubt.")
+                        + (("\n\n" + _("What the bank said:") + "\n"
+                            + said) if said else ""),
+                        title=_("Already at the bank"))
                 frappe.throw(_(
                     "The bank connection for {0} could not be rebuilt from its"
                     " stored state, so this order was NOT sent as far as this"

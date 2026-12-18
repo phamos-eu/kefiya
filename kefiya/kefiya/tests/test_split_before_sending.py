@@ -87,7 +87,12 @@ class TestTheCheckBeforeSending(unittest.TestCase):
         saved = {k: sys.modules.get(k) for k in ("frappe", "frappe.utils")}
         sys.modules["frappe"], sys.modules["frappe.utils"] = fake, utils
         try:
-            sys.modules.pop("kefiya.utils.split_check", None)
+            # order_split as well: split_check imports it, and a copy
+            # built on this stand-in must not stay behind -- its endpoint
+            # would look unregistered to every later test.
+            for stale in ("kefiya.utils.split_check",
+                          "kefiya.utils.order_split"):
+                sys.modules.pop(stale, None)
             from kefiya.utils import split_check
 
             class Doc(object):
@@ -111,7 +116,12 @@ class TestTheCheckBeforeSending(unittest.TestCase):
             self.assertEqual(split_check.counts_on(handed, today),
                              datetime.date(2026, 12, 19))
         finally:
-            sys.modules.pop("kefiya.utils.split_check", None)
+            # order_split as well: split_check imports it, and a copy
+            # built on this stand-in must not stay behind -- its endpoint
+            # would look unregistered to every later test.
+            for stale in ("kefiya.utils.split_check",
+                          "kefiya.utils.order_split"):
+                sys.modules.pop(stale, None)
             for key, value in saved.items():
                 if value is None:
                     sys.modules.pop(key, None)
@@ -147,6 +157,20 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         self.assertNotIn("custom_account_balance", outbox)
         check = _read("utils", "funds_check.py").split("def check(")[1]
         self.assertIn("standing(login, exclude=", check)
+
+    def test_the_most_one_transfer_can_be(self):
+        """18.12.2026: the paying account shows the most a transfer can be
+        -- the smaller of what the account carries and what the bank's
+        limit leaves today -- and the figures behind it in the tooltip."""
+        outbox = _read("utils", "outbox.py")
+        today = outbox.split("def _limit_today(")[1].split("\ndef ")[0]
+        self.assertIn('"max": min(left, room)', today)
+        self.assertIn('"max": left}', today)   # no limit known
+        self.assertIn("_room_function(exclude=[])(login, nowdate(), [])",
+                      today)
+        row = _read("public", "js", "controllers", "outbox_row.js")
+        self.assertIn('__("at most {0}", [money(most)])', row)
+        self.assertIn('"left of the limit {0}"', row)
 
     def test_the_outbox_data_says_what_is_short(self):
         source = _read("utils", "outbox.py")

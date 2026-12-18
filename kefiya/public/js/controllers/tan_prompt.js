@@ -436,6 +436,13 @@ frappe.provide("kefiya");
                     else setTimeout(ask, every);
                 },
                 error: function (r) {
+                    // The server briefly away (a deploy, a proxy): the bank
+                    // still holds the release, so keep asking until the
+                    // wait runs out rather than calling it failed.
+                    if (kefiya.call_transient && kefiya.call_transient(r)) {
+                        setTimeout(ask, every);
+                        return;
+                    }
                     finish("error", kefiya.call_error ? kefiya.call_error(r) : "");
                 }
             });

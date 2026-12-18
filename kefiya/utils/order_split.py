@@ -77,6 +77,27 @@ def unconfirmed(doc, reopen):
     return None
 
 
+def _reopened(doc):
+    """The draft the first part goes on: the order itself, or -- for an
+    approved one, which the caller had confirmed -- a draft copy of it after
+    the order was cancelled.
+
+    :return: (draft, name of the cancelled order or None)
+    """
+    if doc.docstatus != 1:
+        return doc, None
+    frappe.has_permission("Kefiya Transfer", ptype="cancel", doc=doc,
+                          throw=True)
+    original = doc.name
+    doc.cancel()
+    first = frappe.copy_doc(doc)
+    # copy_doc keeps the docstatus of what it copies -- 2 by now.
+    first.docstatus = 0
+    first.amended_from = original
+    first.status = "Draft"
+    return first, original
+
+
 def place(doc, parts, note):
     """Write one draft per part. Checked by the caller; all or nothing.
 
@@ -92,19 +113,7 @@ def place(doc, parts, note):
     from kefiya.utils.partial_payment_plan import part_purpose
     from kefiya.utils.transfer_limit import _clean_row
 
-    original = None
-    first = doc
-    if doc.docstatus == 1:
-        frappe.has_permission("Kefiya Transfer", ptype="cancel", doc=doc,
-                              throw=True)
-        original = doc.name
-        doc.cancel()
-        first = frappe.copy_doc(doc)
-        # copy_doc keeps the docstatus of what it copies -- 2 by now.
-        first.docstatus = 0
-        first.amended_from = original
-        first.status = "Draft"
-
+    first, original = _reopened(doc)
     row = _clean_row(doc.items[0].as_dict())
     count = len(parts)
     names = []
@@ -133,4 +142,65 @@ def place(doc, parts, note):
     if original:
         frappe.get_doc("Kefiya Transfer", names[0]).add_comment(
             "Info", note.format(original, count))
+    return {"status": "ok", "documents": names, "cancelled": original}
+
+
+@frappe.whitelist()
+def into_single_orders(transfer_name: str, reopen: int | str = 0):
+    """One order per payment, out of a collective order.
+
+    Asked for on 18.12.2026: a collective order reaches the bank -- and the
+    statement -- as one booking over the total, and the bookkeeping cannot
+    tell what it is. Each payment becomes an order of its own, with its own
+    recipient, amount and purpose; account, dates and the way it is kept stay
+    as they were. The first payment stays on the order itself, so its name
+    and history survive. An approved order is cancelled and entered again as
+    drafts -- only when ``reopen`` is set, after the person confirmed it.
+
+    :return: {"status": "ok", "documents": [names], "cancelled"} or an
+        error dict
+    """
+    from kefiya.utils.transfer_limit import _clean_row
+
+    doc = frappe.get_doc("Kefiya Transfer", transfer_name)
+    frappe.has_permission("Kefiya Transfer",
+                          ptype="submit" if doc.docstatus == 1 else "write",
+                          doc=doc, throw=True)
+    if doc.docstatus == 2:
+        return {"status": "error",
+                "message": _("{0} is cancelled.").format(doc.name)}
+    if doc.status in WITH_THE_BANK:
+        return {"status": "error", "message": _(
+            "{0} has gone to the bank already.").format(doc.name)}
+    if len(doc.items or []) < 2:
+        return {"status": "error", "message": _(
+            "{0} has only one payment.").format(doc.name)}
+    error = unconfirmed(doc, reopen)
+    if error:
+        return {"status": "error", "message": error}
+
+    rows = [_clean_row(item.as_dict()) for item in doc.items]
+    first, original = _reopened(doc)
+    names = []
+    for index, row in enumerate(rows):
+        target = first if index == 0 else frappe.new_doc("Kefiya Transfer")
+        if index:
+            for field in ("company", "kefiya_login", "execution_date",
+                          "manage_due_date", "hand_over_on",
+                          "instant_payment", "standing_order"):
+                target.set(field, first.get(field))
+        target.items = []
+        target.append("items", row)
+        if target.is_new():
+            target.insert()
+        else:
+            target.save()
+        names.append(target.name)
+
+    frappe.get_doc("Kefiya Transfer", names[0]).add_comment(
+        "Info", _("Split into single orders, one per payment: {0}.").format(
+            ", ".join(names)))
+    if original:
+        frappe.get_doc("Kefiya Transfer", names[0]).add_comment(
+            "Info", _("Entered again from {0}.").format(original))
     return {"status": "ok", "documents": names, "cancelled": original}

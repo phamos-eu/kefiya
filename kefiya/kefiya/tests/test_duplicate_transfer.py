@@ -80,7 +80,7 @@ class TestTheListShowsIt(unittest.TestCase):
         self.assertIn("+ esc(r.name) + \"</div></td>\"", page)
         row = self._read("public", "js", "controllers", "outbox_row.js")
         title = row.split("kefiya.outbox_row_title = function")[1]
-        self.assertIn("Available on the paying account: {0}",
+        self.assertIn("At most from the paying account: {0}",
                       title.split("\n\t};")[0])
 
 

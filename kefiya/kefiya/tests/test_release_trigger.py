@@ -126,6 +126,9 @@ class TestTheNightFetchesWhatNeedsNoTan(unittest.TestCase):
         fetch_all = client.split("def fetch_all(")[1].split("\ndef ")[0]
         # The same reads; only the page is passed on, so the pending read
         # can wait for a release by hand (_pending_read).
-        self.assertIn("return fetch_extras(kefiya_login, kefiya_import,"
-                      " summary,\n                            user_scope=scope)",
-                      fetch_all)
+        self.assertIn("return fetch_extras(\n            kefiya_login,"
+                      " kefiya_import, summary, user_scope=scope,", fetch_all)
+        # "Girokonten abrufen" (18.12.2026) reads less on purpose: the
+        # bookings and the balance. "Alles abrufen" reads the same.
+        self.assertIn("only_balance=_fetch_scope(fetch_scope) =="
+                      " FETCH_TRANSACTIONS)", fetch_all)

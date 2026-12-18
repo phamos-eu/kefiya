@@ -69,6 +69,15 @@ kefiya.transfer_details = function (row, options) {
 		}, row.short ? "btn-warning" : "btn-default");
 	}
 
+	// A collective order into one order per payment.
+	if (options.canUnbundle && kefiya.unbundle_order) {
+		dialog.add_custom_action(__("Into single orders"), function () {
+			dialog.hide();
+			kefiya.unbundle_order(row,
+				{ changed: options.onChanged || function () {} });
+		}, "btn-default");
+	}
+
 	const field = dialog.fields_dict.body;
 	field.$wrapper.html(kefiya.transfer_details_html(row, undefined,
 		options.funds));
@@ -365,7 +374,9 @@ kefiya.transfer_details_html = function (row, files, funds) {
 		+ box(__("Paying account"), esc(row.bank_account || "")
 			+ (funds
 				? "<div class='text-muted small'>"
-					+ esc(__("available {0}", [money(funds.left)]))
+					+ esc(__("at most {0}", [money(
+						(funds.max === undefined || funds.max === null)
+							? funds.left : funds.max)]))
 					+ (funds.credit_line
 						? " · " + esc(__("overdraft {0}",
 							[money(funds.credit_line)]))
