@@ -152,7 +152,8 @@ def _receipt_counts(names, referenced):
 
 
 @frappe.whitelist()
-def outbox_data(q=None, show_sent=0, standing_only=0):
+def outbox_data(q: str | None = None, show_sent: int | str = 0,
+                standing_only: int | str = 0):
     """Everything the outgoing-payments page shows.
 
     :param q: free-text filter over recipient, IBAN, reference, amount
@@ -266,10 +267,18 @@ def outbox_data(q=None, show_sent=0, standing_only=0):
             "sendable_if_approved": 1 if ready else 0,
         })
 
+    payers = transfer_sources()
+    funds = _funds_by_login(payers, {r["kefiya_login"] for r in out})
+    _mark_short(out, funds, today)
+
     return {
         "today": today, "q": q, "show_sent": show_sent,
         "standing_only": standing_only, "rows": out,
-        "payers": transfer_sources(),
+        "payers": payers,
+        # What each paying account still carries: balance plus overdraft,
+        # less what has left since the balance was read. Only for a reader
+        # who may see balances -- transfer_sources says so per account.
+        "funds": funds,
         # Which way the send dialog offers first when several orders are
         # selected. It asks either way -- a collective order is ONE order at
         # the bank over the total, and that is a different payment from
@@ -284,6 +293,81 @@ def outbox_data(q=None, show_sent=0, standing_only=0):
             "delete": _may("delete"),
         },
     }
+
+
+def _funds_by_login(payers, logins):
+    """{login: {"balance", "credit_line", "available", "in_flight", "left",
+    "as_of", "currency"}} for the paying accounts in the list.
+
+    The same figures the send is checked against (funds_check): balance and
+    overdraft from the last fetch, less the orders that have left since. An
+    account whose balance this reader may not see, or that nobody fetched,
+    is not in it -- the list then shows nothing rather than a zero.
+    """
+    from frappe.utils import flt, now_datetime
+
+    from kefiya.utils import funds_check
+
+    meta = frappe.get_meta("Bank Account")
+    stamped = meta.has_field(funds_check.STAMP_FIELD)
+    now = now_datetime()
+    out = {}
+    for payer in payers or []:
+        login = payer.get("login")
+        if login not in logins or payer.get("hidden"):
+            continue
+        if payer.get("balance") is None:
+            continue
+        fetched_at = frappe.db.get_value(
+            "Bank Account", payer.get("bank_account"),
+            funds_check.STAMP_FIELD) if stamped else None
+        available = flt(payer.get("balance")) + flt(payer.get("credit_line"))
+        flying = funds_check.in_flight(login, fetched_at, now)
+        out[login] = {
+            "balance": flt(payer.get("balance")),
+            "credit_line": flt(payer.get("credit_line")),
+            "available": available,
+            "in_flight": flying,
+            "left": available - flying,
+            "as_of": str(fetched_at or payer.get("as_of") or "") or None,
+            "currency": payer.get("currency"),
+        }
+    return out
+
+
+def _mark_short(rows, funds, today):
+    """Say on each order still here whether it fits -- before it is sent.
+
+    "limit": over the bank's transfer limit on the day it would be sent;
+    "funds": more than its account still carries. Each order on its own, the
+    way it would be judged sent on its own. The split it needs is offered
+    from the row (split_check, limit_way_out, funds_way_out).
+    """
+    from frappe.utils import flt
+
+    from kefiya.utils.split_check import WITH_THE_BANK, counts_on
+    from kefiya.utils.transfer_limit import check_batch
+
+    for row in rows:
+        row["short"] = None
+        if row["docstatus"] == 2 or row.get("status") in WITH_THE_BANK:
+            continue
+        doc = frappe._dict(row)
+        try:
+            verdict = check_batch([doc], on=counts_on(doc, today))
+        except Exception:
+            verdict = {"ok": True}
+        if not verdict.get("ok"):
+            row["short"] = "limit"
+            row["short_reason"] = verdict.get("reason")
+            continue
+        account = funds.get(row["kefiya_login"])
+        held_by_bank = (not row.get("manage_due_date")
+                        and row.get("execution_date")
+                        and str(row["execution_date"]) > str(today))
+        if account and not row.get("standing_order") and not held_by_bank \
+                and flt(row.get("total_amount")) > account["left"] + 0.005:
+            row["short"] = "funds"
 
 
 def _matches(q, row, login, items):

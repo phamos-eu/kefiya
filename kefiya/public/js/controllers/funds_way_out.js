@@ -11,8 +11,10 @@
 //   * a dated transfer -- the bank holds it until the day and refuses it
 //     itself if the money is not there; resend() then sends it again.
 //   * split the amount into parts the person chooses, each with its own day.
-//     Only a draft with one payment can be split; the parts come back as
-//     separate orders, and changed() reloads whatever shows them.
+//     Only an order with one payment can be split; the parts come back as
+//     separate orders, and changed() reloads whatever shows them. An
+//     approved order (answer.approved) is cancelled and entered again as
+//     drafts -- after a confirmation that says so.
 
 frappe.provide("kefiya");
 
@@ -166,25 +168,38 @@ kefiya.funds_way_out = function (answer, opts) {
 			frappe.msgprint(__("The parts must add up to {0}.", [money(total)]));
 			return;
 		}
-		frappe.call({
-			method: "kefiya.utils.funds_way_out.split_amounts",
-			args: { transfer_name: (m.names || [])[0],
-				parts: JSON.stringify(parts) },
-			freeze: true,
-		}).then(function (r) {
-			const res = (r && r.message) || {};
-			if (res.status !== "ok") {
-				frappe.msgprint({ title: __("Not split"), indicator: "red",
-					message: esc(res.message || "") });
-				return;
-			}
-			d.hide();
-			frappe.msgprint({ title: __("Order split"), indicator: "green",
-				message: __("Split into {0} orders: {1}. Send each of them on"
-					+ " its own.", [res.documents.length,
-					res.documents.map(esc).join(", ")]) });
-			if (opts.changed) opts.changed();
-		});
+		const name = (m.names || [])[0];
+		const go = function (reopen) {
+			frappe.call({
+				method: "kefiya.utils.funds_way_out.split_amounts",
+				args: { transfer_name: name, parts: JSON.stringify(parts),
+					reopen: reopen ? 1 : 0 },
+				freeze: true,
+			}).then(function (r) {
+				const res = (r && r.message) || {};
+				if (res.status !== "ok") {
+					frappe.msgprint({ title: __("Not split"), indicator: "red",
+						message: esc(res.message || "") });
+					return;
+				}
+				d.hide();
+				frappe.msgprint({ title: __("Order split"), indicator: "green",
+					message: (res.cancelled
+						? "<p>" + __("{0} was cancelled.", [esc(res.cancelled)])
+							+ "</p>" : "")
+						+ __("Split into {0} orders: {1}. Send each of them on its own.",
+							[res.documents.length,
+								res.documents.map(esc).join(", ")]) });
+				if (opts.changed) opts.changed();
+			});
+		};
+		// An approved order is cancelled and entered again: the amount is
+		// what its approval was about. Said before, not after.
+		if (!m.approved) { go(false); return; }
+		frappe.confirm(
+			__("{0} is approved. It will be cancelled and entered again as {1} drafts, one per part. Each of them has to be approved and sent again. Continue?",
+				[esc(name), parts.length]),
+			function () { go(true); });
 	}
 
 	d.show();

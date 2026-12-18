@@ -27,8 +27,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from kefiya.utils import (account_kind, fetch_outcome, saldo_historie,
-                          statement_import)
+from kefiya.utils import (account_kind, fetch_outcome, funds_check,
+                          saldo_historie, statement_import)
 
 
 def _as_dict(entry):
@@ -215,6 +215,11 @@ def store_balance(kefiya_login, rows):
     line = row.get("line_of_credit")
     if line is None and is_a_line:
         line = balance
+    if not is_a_line:
+        # The overdraft: only a line the bank actually states replaces the
+        # one stored -- a 0 or nothing keeps a Dispo entered by hand.
+        line = funds_check.reported_credit_line(
+            line, balance, row.get("available_amount"))
     if meta.has_field("custom_credit_line") and line is not None:
         values["custom_credit_line"] = flt(line)
 

@@ -103,13 +103,23 @@ class TestTheNextBankingDay(unittest.TestCase):
 
 class TestTheEndpoints(unittest.TestCase):
 
-    def test_only_a_draft_is_split(self):
-        self.assertIn("if doc.docstatus != 0:", SOURCE)
+    def test_an_approved_order_is_split_only_after_confirmation(self):
+        """Split before sending, approved orders included (18.12.2026): the
+        approval was about the amount, so the order is cancelled and entered
+        again -- and only when the person confirmed that."""
+        body = SOURCE.split("def split_amounts(")[1]
+        self.assertIn("if doc.docstatus == 1 and not cint(reopen):", body)
+        refused = body.index("not cint(reopen)")
+        cancelled = body.index("doc.cancel()")
+        self.assertLess(refused, cancelled)
+        self.assertIn('ptype="cancel"', body)
+        self.assertIn("first.amended_from = original", body)
 
     def test_permissions(self):
         self.assertIn('ptype="submit" if doc.docstatus == 1', SOURCE)
-        self.assertIn('frappe.has_permission("Kefiya Transfer", ptype="write",'
-                      "\n                          doc=transfer_name", SOURCE)
+        body = SOURCE.split("def split_amounts(")[1]
+        self.assertIn('ptype="submit" if doc.docstatus == 1 else "write"',
+                      body)
 
     def test_a_bank_without_dated_transfers_is_asked_first(self):
         asked = SOURCE.index("_refuse_unsupported(docs, True)")

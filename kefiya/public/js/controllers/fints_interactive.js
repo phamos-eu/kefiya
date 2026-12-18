@@ -135,9 +135,28 @@ kefiya.interactive = {
 		});
 	},
 
+	/**
+	 * Listen to a socket event for the form that is open, replacing the
+	 * listener an earlier form left behind -- and only that one.
+	 *
+	 * frappe.realtime.off(event) without a handler takes EVERY listener of the
+	 * event off. Opening a transfer's form therefore removed the TAN box of
+	 * the outgoing-payments page, which binds its listener once per page load:
+	 * back on that page, the bank asked for a photoTAN and no box opened. The
+	 * page said "Die Bank verlangt eine Freigabe" and nothing else
+	 * (comdirect, 18.12.2026).
+	 */
+	listen: function(event, handler) {
+		const own = this.formHandlers || (this.formHandlers = {});
+		if (own[event]) {
+			frappe.realtime.off(event, own[event]);
+		}
+		own[event] = handler;
+		frappe.realtime.on(event, handler);
+	},
+
 	progressbar: function(frm) {
-		frappe.realtime.off("fints_progressbar");
-		frappe.realtime.on("fints_progressbar", function(data) {
+		kefiya.interactive.listen("fints_progressbar", function(data) {
 			if(data.docname === frm.doc.name) {
 				if (!kefiya.interactive.accepts_progress(frm, data.progress)) {
 					return;
@@ -167,8 +186,7 @@ kefiya.interactive = {
 		 * 1.2. TAN Medium selection (if available)
 		 * 2. Later User Interaction after Push TAN fulfillment or TAN entered
 		 */
-		frappe.realtime.off("fints_tan_interaction_required");
-		frappe.realtime.on("fints_tan_interaction_required", async function(data) {
+		kefiya.interactive.listen("fints_tan_interaction_required", async function(data) {
 			// Not gated on the tab's progress state, unlike the progress above. The TAN box
 			// is the only way to release what is waiting at the bank, and on
 			// most forms nothing called start_progress -- the transfer form's

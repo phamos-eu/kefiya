@@ -148,6 +148,19 @@ frappe.ui.form.on("Kefiya Transfer", {
 			});
 		}
 
+		// Split before sending, a draft or an approved order alike: checked
+		// against the bank's limit and what the account carries (balance and
+		// overdraft), then the dialog that plans the parts. It used to appear
+		// only once a send had been refused.
+		if (!frm.is_new() && frm.doc.docstatus < 2
+				&& !["Sent", "Scheduled at Bank"].includes(frm.doc.status)
+				&& (frm.doc.items || []).length === 1 && kefiya.offer_split) {
+			frm.add_custom_button(__("Split"), function () {
+				kefiya.offer_split(frm.doc.name,
+					{ changed: function () { frm.reload_doc(); } });
+			});
+		}
+
 		kefiya_render_summary(frm);
 	},
 
