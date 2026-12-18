@@ -8,10 +8,11 @@
  * free-entry Kefiya Transfer -- so the money-moving dialogs stay identical
  * rather than drifting apart in two copies.
  *
- * It opens no TAN box. The server publishes one before it answers, and that
- * box shows the bank's challenge picture and closes itself when a decoupled
- * release lands. A second one here was a mandatory TAN field over the top of
- * it, for procedures that produce no code to type.
+ * The TAN box is the shared one (kefiya.interactive.transfer_tan), opened
+ * once per challenge: from the prompt the server sends along in its answer,
+ * or from the live connection, whichever comes first. A box of its own here
+ * was once a mandatory TAN field over the top of it, for procedures that
+ * produce no code to type -- so a decoupled release opens none.
  */
 function kefiya_handle_transfer_response(frm, msg) {
     if (!msg) {
@@ -42,6 +43,12 @@ function kefiya_handle_transfer_response(frm, msg) {
                 ? msg.message : __("The bank asks for a release."),
             indicator: "orange"
         }, msg.still_waiting ? 15 : 8);
+        // A TAN to type (photoTAN): the box comes with the answer, not only
+        // over the live connection, which delivered nothing on 18.12.2026.
+        if (!msg.decoupled && msg.prompt && kefiya.interactive
+                && kefiya.interactive.transfer_tan) {
+            kefiya.interactive.transfer_tan(frm, msg.prompt);
+        }
         // A decoupled release is confirmed in the banking app. Nobody asked
         // the bank afterwards whether it had been, so this form asks -- in
         // later requests -- and the server marks the order sent.

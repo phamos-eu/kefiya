@@ -41,9 +41,14 @@ class TestTheBoxOpens(unittest.TestCase):
     def test_the_listener_asks_for_the_orders_not_for_busy(self):
         listener = self.outbox.split(
             'frappe.realtime.on("fints_tan_interaction_required"')[1][:1400]
-        self.assertIn("const want = live.tanFor;", listener)
-        self.assertIn("{ transfer: want }", listener)
+        self.assertIn("live.openTanBox(data)", listener)
         self.assertNotIn("if (!live || !live.busy) return;", listener)
+        # The box itself asks for the orders this page sent, from the live
+        # connection and from the send's answer alike (18.12.2026).
+        box = self.outbox.split("function openTanBox(data) {")[1][:900]
+        self.assertIn("const want = view.tanFor;", box)
+        self.assertIn("{ transfer: want }", box)
+        self.assertIn("openTanBox(m.prompt);", self.outbox)
 
     def test_every_way_to_the_bank_says_which_orders(self):
         send = self.outbox.split("function handToBank(")[1][:200]

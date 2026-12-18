@@ -1026,7 +1026,33 @@ kefiya.payment_outbox = function (root) {
 	// bank, kept through the payee check, cleared once the TAN is answered.
 	function expectTan(login, names) {
 		view.tanFor = { login: login, names: (names || []).slice() };
+		view.tanBoxOpen = false;
 	}
+
+	// The TAN box for the orders this page sent. Opened from the answer to
+	// the send itself (m.prompt) and from the live connection, whichever
+	// comes first -- once per challenge. It hung on the live connection
+	// alone, and on 18.12.2026 at a comdirect account that connection
+	// delivered nothing: the photoTAN was parked and nobody was asked.
+	function openTanBox(data) {
+		const want = view.tanFor;
+		if (!want || !data || !kefiya.tan_prompt) return false;
+		if (data.fints_login && data.fints_login !== want.login) return false;
+		if (view.tanBoxOpen) return true;
+		view.tanBoxOpen = true;
+		kefiya.tan_prompt(data, function (ok) {
+			view.tanFor = null;
+			view.tanBoxOpen = false;
+			// A sequence waiting for this TAN carries on (or stops) itself,
+			// and reloads when it is done.
+			const carryOn = view.afterTan;
+			view.afterTan = null;
+			if (carryOn) { carryOn(!!ok); return; }
+			load();
+		}, { transfer: want });
+		return true;
+	}
+	view.openTanBox = openTanBox;
 
 	function handToBank(names, login, approving) {
 		expectTan(login, names);
@@ -1149,6 +1175,7 @@ kefiya.payment_outbox = function (root) {
 				awaitRelease(login, names || [], count);
 				return;
 			}
+			openTanBox(m.prompt);
 		} else {
 			view.selected = {};
 			frappe.show_alert({
@@ -1347,6 +1374,7 @@ kefiya.payment_outbox = function (root) {
 						finish(sent, name, __("The bank did not accept the TAN for this order. The remaining orders stay selected."));
 					}
 				};
+				openTanBox(m.prompt);
 				if (index + 1 < names.length) {
 					frappe.show_alert({
 						message: __("Enter the TAN for {0}. The other {1} orders follow by themselves.",
@@ -1446,20 +1474,7 @@ kefiya.payment_outbox = function (root) {
 					// a while by then: the box never opened and the order
 					// sat waiting for a TAN nobody was asked for.
 					// Measured on 30.10.2026 at a comdirect account.
-					const want = live.tanFor;
-					if (want && (!data.fints_login
-							|| data.fints_login === want.login)) {
-						kefiya.tan_prompt(data, function (ok) {
-							live.tanFor = null;
-							// A sequence waiting for this TAN carries on (or
-							// stops) itself, and reloads when it is done.
-							const carryOn = live.afterTan;
-							live.afterTan = null;
-							if (carryOn) { carryOn(!!ok); return; }
-							live.load();
-						}, { transfer: want });
-						return;
-					}
+					if (live.openTanBox && live.openTanBox(data)) return;
 					if (live.busy) kefiya.tan_prompt(data, live.load);
 				});
 		} catch (ignored) {}

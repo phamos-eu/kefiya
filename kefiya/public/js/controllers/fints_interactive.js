@@ -155,6 +155,31 @@ kefiya.interactive = {
 		frappe.realtime.on(event, handler);
 	},
 
+	/**
+	 * The TAN box for a transfer's form, once per challenge.
+	 *
+	 * Opened from the answer to the send (msg.prompt, fints_transfer_flow.js)
+	 * and from the live connection, whichever comes first. It hung on the
+	 * live connection alone, and on 18.12.2026 at a comdirect account that
+	 * connection delivered nothing: the photoTAN was parked and nobody was
+	 * asked. A transfer's box answers for the order, not for the login.
+	 */
+	transfer_tan: function(frm, data) {
+		if (!data || frm.kefiya_tan_open) {
+			return;
+		}
+		frm.kefiya_tan_open = true;
+		kefiya.tan_prompt(data, () => {
+			frm.kefiya_tan_open = false;
+			frm.reload_doc();
+		}, {
+			transfer: {
+				login: data.fints_login || frm.doc.kefiya_login,
+				names: [frm.doc.name],
+			},
+		});
+	},
+
 	progressbar: function(frm) {
 		kefiya.interactive.listen("fints_progressbar", function(data) {
 			if(data.docname === frm.doc.name) {
@@ -225,12 +250,7 @@ kefiya.interactive = {
 			// send_transfer_tan, which reads what the bank said and marks the
 			// order sent only when it was released.
 			if (frm.doctype === "Kefiya Transfer") {
-				kefiya.tan_prompt(data, () => frm.reload_doc(), {
-					transfer: {
-						login: data.fints_login || frm.doc.kefiya_login,
-						names: [frm.doc.name],
-					},
-				});
+				kefiya.interactive.transfer_tan(frm, data);
 				return;
 			}
 

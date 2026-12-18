@@ -137,6 +137,9 @@ class TanSession:
             "status": "tan_required",
             "docname": self.kefiya_login.name,
             "decoupled": bool(getattr(response, "decoupled", False)),
+            # The TAN box, picture included, in the answer itself -- not
+            # only over the live connection (FinTSInteractive.last_prompt).
+            "prompt": getattr(self.interactive, "last_prompt", None),
         }
 
     def ask_for_tan(self, response, *, decoupled=None, possible_tan_modes=None, possible_tan_mediums=None):
