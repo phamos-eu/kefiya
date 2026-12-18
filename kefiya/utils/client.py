@@ -234,7 +234,9 @@ def get_fetch_groups(include_all: int | str = 0):
     ]
 
 
-@frappe.whitelist()
+# POST only: it queues a bank fetch, which a GET must not do (no CSRF check,
+# and Semgrep's whitelisted-side-effect-on-get). frappe.call posts anyway.
+@frappe.whitelist(methods=["POST"])
 def start_fetch_group(logins: str | list, user_scope: str | None = None,
                       scope: str | None = None,
                       include_all: int | str = 0):
@@ -882,6 +884,8 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
             "planned": None,
             "statements": None,
             "credit_card": None,
+            # What was asked for: everything, or the bookings and the balance.
+            "scope": _fetch_scope(fetch_scope),
             # So the log can say what this account is, and the reader can see
             # why a guarantee or a share deposit reports no running balance.
             "account_kind": account_kind.kind_of(kefiya_login),
@@ -1021,7 +1025,6 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
             "hidden": 1,
         }
     if only_balance:
-        summary["scope"] = FETCH_TRANSACTIONS
         return summary
 
     # 2b) Pending entries (vorgemerkte Umsaetze) -> the forecast table.

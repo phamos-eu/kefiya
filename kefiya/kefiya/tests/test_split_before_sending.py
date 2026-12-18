@@ -87,7 +87,12 @@ class TestTheCheckBeforeSending(unittest.TestCase):
         saved = {k: sys.modules.get(k) for k in ("frappe", "frappe.utils")}
         sys.modules["frappe"], sys.modules["frappe.utils"] = fake, utils
         try:
-            sys.modules.pop("kefiya.utils.split_check", None)
+            # order_split as well: split_check imports it, and a copy
+            # built on this stand-in must not stay behind -- its endpoint
+            # would look unregistered to every later test.
+            for stale in ("kefiya.utils.split_check",
+                          "kefiya.utils.order_split"):
+                sys.modules.pop(stale, None)
             from kefiya.utils import split_check
 
             class Doc(object):
@@ -111,7 +116,12 @@ class TestTheCheckBeforeSending(unittest.TestCase):
             self.assertEqual(split_check.counts_on(handed, today),
                              datetime.date(2026, 12, 19))
         finally:
-            sys.modules.pop("kefiya.utils.split_check", None)
+            # order_split as well: split_check imports it, and a copy
+            # built on this stand-in must not stay behind -- its endpoint
+            # would look unregistered to every later test.
+            for stale in ("kefiya.utils.split_check",
+                          "kefiya.utils.order_split"):
+                sys.modules.pop(stale, None)
             for key, value in saved.items():
                 if value is None:
                     sys.modules.pop(key, None)
