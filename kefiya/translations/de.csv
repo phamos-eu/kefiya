@@ -1156,3 +1156,6 @@ Approve and send the first part now,Ersten Teil jetzt freigeben und senden
 Open the first part,Ersten Teil öffnen
 Stop waiting and close,Nicht mehr warten und schließen
 "If you stop waiting, a release you give in the app afterwards still counts: the bank carries out the order, and it is marked as sent when the account is fetched next. Do not send it again.","Auch wenn Sie nicht mehr warten, gilt eine spätere Freigabe in der App: Die Bank führt den Auftrag aus, und er wird beim nächsten Kontoabruf als gesendet markiert. Senden Sie ihn nicht noch einmal."
+Fetching the current bookings of this account …,Die aktuellen Buchungen dieses Kontos werden abgerufen …
+Checked again after fetching the account.,Nach dem Abruf des Kontos erneut geprüft.
+After the fetch the account covers this order.,Nach dem Abruf deckt das Konto diesen Auftrag.

@@ -163,5 +163,23 @@ class TestTheFirstPartCanGoAtOnce(unittest.TestCase):
         self.assertIn("send();", body)
 
 
+class TestNotCoveredFetchesTheAccount(unittest.TestCase):
+    """18.12.2026: "wenn der Kontostand fuer eine Ueberweisung nicht
+    ausreicht, rufe die aktuellen Buchungen dieses Kontos ab"."""
+
+    def test_the_dialog_fetches_that_account_only(self):
+        source = _read("public", "js", "controllers", "funds_way_out.js")
+        self.assertIn("if (m.over_funds) fetchAndCheck();", source)
+        self.assertIn("only: [login],", source)
+        self.assertIn('method: "kefiya.utils.funds_way_out.covered"', source)
+
+    def test_the_check_again_is_the_send_s_check(self):
+        source = _read("utils", "funds_way_out.py")
+        body = source.split("def covered(")[1].split("@frappe.whitelist()")[0]
+        self.assertIn("funds_check.check(docs, _bank_holds_the_date(docs[0]))",
+                      body)
+        self.assertIn('ptype="read"', body)
+
+
 if __name__ == "__main__":
     unittest.main()

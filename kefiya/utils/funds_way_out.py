@@ -106,6 +106,40 @@ def _usable(doc):
 
 
 @frappe.whitelist()
+def covered(transfer_names: str | list):
+    """Does the account carry these orders now? Asked again after a fetch.
+
+    The refusal for want of funds now fetches the account's current bookings
+    and balance first (18.12.2026: "wenn der Kontostand nicht ausreicht, rufe
+    die aktuellen Buchungen dieses Kontos ab") -- the balance it was judged
+    against may be hours old, and an incoming payment since then is the usual
+    reason the money is there after all. This answers with the same check the
+    send makes, on the fresh figures. Nothing is changed.
+
+    :return: {"ok": bool, "message", "left"}
+    """
+    from kefiya.utils import funds_check
+    from kefiya.utils.client import _bank_holds_the_date
+
+    if isinstance(transfer_names, str):
+        transfer_names = json.loads(transfer_names)
+    docs = []
+    for name in [n for n in (transfer_names or []) if n]:
+        doc = frappe.get_doc("Kefiya Transfer", name)
+        frappe.has_permission("Kefiya Transfer", ptype="read", doc=doc,
+                              throw=True)
+        docs.append(doc)
+    if not docs:
+        return {"ok": False, "message": _("No transfers selected.")}
+    short = funds_check.check(docs, _bank_holds_the_date(docs[0]))
+    if not short:
+        return {"ok": True, "message": _(
+            "After the fetch the account covers this order.")}
+    return {"ok": False, "message": short.get("message"),
+            "left": short.get("left")}
+
+
+@frappe.whitelist()
 def make_dated(transfer_names, execution_date):
     """Turn orders into dated transfers the bank holds until their day.
 
