@@ -25,8 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
-#: States in which an order is with the bank and nothing about it can change.
-WITH_THE_BANK = ("Sent", "Scheduled at Bank")
+from kefiya.utils.order_split import load
 
 
 def counts_on(doc, today):
@@ -43,19 +42,6 @@ def counts_on(doc, today):
     return today
 
 
-def splittable(doc):
-    """Why this order cannot be split, or None."""
-    if doc.docstatus == 2:
-        return _("{0} is cancelled.").format(doc.name)
-    if doc.status in WITH_THE_BANK:
-        return _("{0} has gone to the bank already.").format(doc.name)
-    if len(doc.items or []) != 1:
-        return _(
-            "Only an order with one payment can be split into parts here."
-            " Select its payments one by one.")
-    return None
-
-
 @frappe.whitelist()
 def check(transfer_name: str):
     """Does this order fit the limit and the account? Nothing is changed.
@@ -68,11 +54,7 @@ def check(transfer_name: str):
     from kefiya.utils.client import _bank_holds_the_date
     from kefiya.utils.transfer_limit import _limit_of, check_batch
 
-    doc = frappe.get_doc("Kefiya Transfer", transfer_name)
-    frappe.has_permission("Kefiya Transfer",
-                          ptype="submit" if doc.docstatus == 1 else "write",
-                          doc=doc, throw=True)
-    why = splittable(doc)
+    doc, why = load(transfer_name)
     if why:
         return {"status": "error", "message": why, "can_split": 0,
                 "names": [doc.name]}
@@ -92,8 +74,8 @@ def check(transfer_name: str):
 
     short = funds_check.check([doc], _bank_holds_the_date(doc))
     if short:
-        return dict(base, **dict(short, way="funds", can_split=1,
-                                 approved=base["approved"]))
+        # funds_check answers with names, can_split and approved itself.
+        return dict(short, way="funds")
 
     return dict(base, status="ok",
                 way="limit" if _limit_of(doc.kefiya_login) else "funds",

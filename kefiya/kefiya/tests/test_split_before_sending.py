@@ -64,8 +64,10 @@ class TestTheCheckBeforeSending(unittest.TestCase):
                       source)
         self.assertIn("funds_check.check([doc], _bank_holds_the_date(doc))",
                       source)
+        self.assertIn("load(transfer_name)", source)
+        split = _read("utils", "order_split.py")
         self.assertIn('ptype="submit" if doc.docstatus == 1 else "write"',
-                      source)
+                      split)
 
     def test_an_order_kept_for_later_counts_on_its_day(self):
         import types
@@ -115,7 +117,7 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         source = _read("public", "js", "controllers", "payment_outbox.js")
         self.assertIn("kefiya.offer_split(b.getAttribute(\"data-split\")",
                       source)
-        self.assertIn("fundsLine(r)", source)
+        self.assertIn("kefiya.outbox_funds_line(view.funds[", source)
         self.assertIn("view.funds = m.funds || {};", source)
 
     def test_the_details_and_the_form(self):
@@ -128,6 +130,15 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
     def test_the_bundle_carries_it(self):
         bundle = _read("public", "js", "kefiya.bundle.js")
         self.assertIn('import "./controllers/split_offer";', bundle)
+
+    def test_list_and_send_read_the_account_from_one_place(self):
+        """Review of 18.12.2026: the list showed "available" for a balance
+        the send refused as too old. Both read funds_check.standing now."""
+        outbox = _read("utils", "outbox.py")
+        self.assertIn("funds_check.standing(login)", outbox)
+        self.assertNotIn("custom_account_balance", outbox)
+        check = _read("utils", "funds_check.py").split("def check(")[1]
+        self.assertIn("standing(login, exclude=", check)
 
     def test_the_outbox_data_says_what_is_short(self):
         source = _read("utils", "outbox.py")

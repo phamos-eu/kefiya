@@ -130,6 +130,7 @@ CONTEXT_ONLY = {
 #: would only make this test fail for work nobody has started.
 COVERED_CONTROLLERS = (
     "transfer_details.js", "transfer_form.js", "payment_outbox.js",
+    "outbox_row.js", "outbox_filters.js",
     # Correcting the forecast by hand -- three dialogs every page that shows
     # the forecast opens.
     "forecast_actions.js",

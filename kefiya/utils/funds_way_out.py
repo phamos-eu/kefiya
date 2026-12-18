@@ -32,9 +32,6 @@ from frappe import _
 #: Rounding, not leniency.
 CENT = 0.005
 
-#: A purpose line is 140 characters in a SEPA message.
-PURPOSE_MAX = 140
-
 
 def _as_date(value):
     if isinstance(value, datetime.datetime):
@@ -80,20 +77,6 @@ def check_parts(parts, total, today):
             > CENT:
         return "sum", []
     return None, clean
-
-
-def part_purpose(purpose, index, count, word):
-    """The purpose of one part, saying which part it is.
-
-    The recipient matches the payment to an invoice by its purpose, and a
-    part that arrives looking like the whole payment is booked as one. The
-    marker goes in front of nothing the recipient needs: it is appended, and
-    the original is shortened if the line would run over.
-    """
-    marker = " ({0} {1}/{2})".format(word, index, count)
-    base = (purpose or "").strip()
-    room = PURPOSE_MAX - len(marker)
-    return (base[:room].rstrip() + marker).strip()
 
 
 def _usable(doc):
@@ -206,24 +189,14 @@ def split_amounts(transfer_name: str, parts: str | list,
     :return: {"status": "ok", "documents": [names], "cancelled"} or an error
         dict
     """
-    from frappe.utils import cint, nowdate
+    from frappe.utils import nowdate
 
-    from kefiya.utils.transfer_limit import _clean_row
+    from kefiya.utils import order_split
 
-    doc = frappe.get_doc("Kefiya Transfer", transfer_name)
-    frappe.has_permission("Kefiya Transfer",
-                          ptype="submit" if doc.docstatus == 1 else "write",
-                          doc=doc, throw=True)
-    why = _usable(doc)
-    if why:
-        return {"status": "error", "message": why}
-    if doc.docstatus == 1 and not cint(reopen):
-        return {"status": "error", "message": _(
-            "{0} is approved. It has to be cancelled and entered again to be"
-            " split -- confirm that first.").format(doc.name)}
-    if len(doc.items or []) != 1:
-        return {"status": "error", "message": _(
-            "Only an order with one payment can be split into amounts.")}
+    doc, error = order_split.load(transfer_name)
+    error = error or order_split.unconfirmed(doc, reopen)
+    if error:
+        return {"status": "error", "message": error}
 
     if isinstance(parts, str):
         parts = json.loads(parts)
@@ -238,45 +211,8 @@ def split_amounts(transfer_name: str, parts: str | list,
                 frappe.utils.fmt_money(doc.total_amount)),
         }[problem]}
 
-    original = None
-    first = doc
-    if doc.docstatus == 1:
-        frappe.has_permission("Kefiya Transfer", ptype="cancel", doc=doc,
-                              throw=True)
-        original = doc.name
-        doc.cancel()
-        first = frappe.copy_doc(doc)
-        # copy_doc keeps the docstatus of what it copies -- 2 by now.
-        first.docstatus = 0
-        first.amended_from = original
-        first.status = "Draft"
-
-    row = _clean_row(doc.items[0].as_dict())
-    word = _("Part payment")
-    count = len(clean)
-    created = []
-    for index, part in enumerate(clean, start=1):
-        values = dict(row, amount=part["amount"],
-                      purpose=part_purpose(row.get("purpose"), index, count,
-                                           word))
-        target = first if index == 1 else frappe.new_doc("Kefiya Transfer")
-        if index > 1:
-            for field in ("kefiya_login", "company", "instant_payment",
-                          "standing_order"):
-                target.set(field, doc.get(field))
-        target.execution_date = part["date"]
-        # Later than today: the bank holds it. Today: it goes out now.
-        target.manage_due_date = 0 if part["date"] > today else 1
-        target.items = []
-        target.append("items", values)
-        if target.is_new():
-            target.insert()
-        else:
-            target.save()
-        created.append(target.name)
-
-    if original:
-        frappe.get_doc("Kefiya Transfer", created[0]).add_comment(
-            "Info", _("Entered again from {0} to be paid in {1} parts.")
-            .format(original, count))
-    return {"status": "ok", "documents": created, "cancelled": original}
+    # Later than today: the bank holds it. Today: it goes out now.
+    return order_split.place(
+        doc, [(p["date"], doc.kefiya_login, p["amount"], p["date"] <= today)
+              for p in clean],
+        _("Entered again from {0} to be paid in {1} parts."))

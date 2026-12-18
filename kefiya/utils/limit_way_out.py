@@ -36,26 +36,10 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, nowdate
+from frappe.utils import nowdate
 
 from kefiya.utils import limit_split_plan as plan
-
-
-def _source(transfer_name):
-    """The order to split, or an error message."""
-    doc = frappe.get_doc("Kefiya Transfer", transfer_name)
-    frappe.has_permission("Kefiya Transfer",
-                          ptype="submit" if doc.docstatus == 1 else "write",
-                          doc=doc, throw=True)
-    if doc.docstatus == 2:
-        return doc, _("{0} is cancelled.").format(doc.name)
-    if doc.status in ("Sent", "Scheduled at Bank"):
-        return doc, _("{0} has gone to the bank already.").format(doc.name)
-    if len(doc.items or []) != 1:
-        return doc, _(
-            "Only an order with one payment can be split into parts here."
-            " Select its payments one by one.")
-    return doc, None
+from kefiya.utils import order_split
 
 
 def _accounts(doc):
@@ -101,7 +85,7 @@ def options(transfer_name):
     """Proposals and the room per account and day -- nothing is changed."""
     from kefiya.utils.transfer_limit import _room_function
 
-    doc, error = _source(transfer_name)
+    doc, error = order_split.load(transfer_name)
     if error:
         return {"status": "error", "message": error}
 
@@ -157,16 +141,12 @@ def apply(transfer_name, parts, reopen=0):
     :param reopen: an approved order is cancelled and entered again as a
         draft only when this is set -- after the person confirmed it.
     """
-    from kefiya.utils.partial_payment_plan import part_purpose
-    from kefiya.utils.transfer_limit import _clean_row, _room_function
+    from kefiya.utils.transfer_limit import _room_function
 
-    doc, error = _source(transfer_name)
+    doc, error = order_split.load(transfer_name)
+    error = error or order_split.unconfirmed(doc, reopen)
     if error:
         return {"status": "error", "message": error}
-    if doc.docstatus == 1 and not cint(reopen):
-        return {"status": "error", "message": _(
-            "{0} is approved. It has to be cancelled and entered again to be"
-            " split -- confirm that first.").format(doc.name)}
 
     if isinstance(parts, str):
         parts = json.loads(parts)
@@ -178,49 +158,13 @@ def apply(transfer_name, parts, reopen=0):
         return {"status": "error", "message": _problem_text(
             problem, detail, doc.total_amount)}
 
-    original = None
-    first = doc
-    if doc.docstatus == 1:
-        frappe.has_permission("Kefiya Transfer", ptype="cancel", doc=doc,
-                              throw=True)
-        original = doc.name
-        doc.cancel()
-        first = frappe.copy_doc(doc)
-        # copy_doc keeps the docstatus of what it copies -- 2 by now.
-        first.docstatus = 0
-        first.amended_from = original
-        first.status = "Draft"
-
-    row = _clean_row(doc.items[0].as_dict())
-    count = len(clean)
-    names = []
+    # Every part is kept HERE until its day: a dated order at the bank would
+    # count against TODAY's limit, see the module docstring.
     ordered = sorted(clean, key=lambda p: (str(p[0]), p[1]))
-    for index, (day, login, amount) in enumerate(ordered, start=1):
-        item = dict(row, amount=amount,
-                    purpose=part_purpose(row.get("purpose"), index, count))
-        target = first if index == 1 else frappe.new_doc("Kefiya Transfer")
-        if index > 1:
-            target.company = doc.company
-            target.instant_payment = doc.instant_payment
-            target.standing_order = doc.standing_order
-        target.kefiya_login = login
-        target.execution_date = str(day)
-        # Kept here until its day: a dated order at the bank would count
-        # against TODAY's limit, see the module docstring.
-        target.manage_due_date = 1
-        target.items = []
-        target.append("items", item)
-        if target.is_new():
-            target.insert()
-        else:
-            target.save()
-        names.append(target.name)
-
-    if original:
-        frappe.get_doc("Kefiya Transfer", names[0]).add_comment(
-            "Info", _("Entered again from {0} to be paid in {1} parts within"
-                      " the bank's limit.").format(original, count))
-    return {"status": "ok", "documents": names, "cancelled": original}
+    return order_split.place(
+        doc, [(day, login, amount, True) for day, login, amount in ordered],
+        _("Entered again from {0} to be paid in {1} parts within the bank's"
+          " limit."))
 
 
 def _problem_text(problem, detail, total):

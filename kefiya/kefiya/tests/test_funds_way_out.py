@@ -34,6 +34,13 @@ SOURCE = open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     encoding="utf-8").read()
 
 
+def _read_util(name):
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(os.path.dirname(os.path.dirname(here)),
+                           "utils", name), encoding="utf-8") as handle:
+        return handle.read()
+
+
 class TestTheParts(unittest.TestCase):
 
     def test_parts_that_add_up(self):
@@ -75,19 +82,13 @@ class TestTheParts(unittest.TestCase):
 
 
 class TestThePurpose(unittest.TestCase):
+    """The parts are named by the one helper every split uses
+    (partial_payment_plan.part_purpose, tested there) -- funds_way_out had a
+    second one with another word until the review of 18.12.2026."""
 
-    def test_says_which_part(self):
-        self.assertEqual(fw.part_purpose("Rechnung 4711", 1, 2, "Teilzahlung"),
-                         "Rechnung 4711 (Teilzahlung 1/2)")
-
-    def test_stays_within_a_sepa_line(self):
-        got = fw.part_purpose("x" * 140, 2, 3, "Teilzahlung")
-        self.assertEqual(len(got), 140)
-        self.assertTrue(got.endswith("(Teilzahlung 2/3)"))
-
-    def test_without_a_purpose(self):
-        self.assertEqual(fw.part_purpose(None, 1, 2, "Teilzahlung"),
-                         "(Teilzahlung 1/2)")
+    def test_no_second_purpose_helper(self):
+        self.assertNotIn("def part_purpose(", SOURCE)
+        self.assertIn("order_split.place(", SOURCE)
 
 
 class TestTheNextBankingDay(unittest.TestCase):
@@ -106,20 +107,16 @@ class TestTheEndpoints(unittest.TestCase):
     def test_an_approved_order_is_split_only_after_confirmation(self):
         """Split before sending, approved orders included (18.12.2026): the
         approval was about the amount, so the order is cancelled and entered
-        again -- and only when the person confirmed that."""
+        again -- and only when the person confirmed that (order_split)."""
         body = SOURCE.split("def split_amounts(")[1]
-        self.assertIn("if doc.docstatus == 1 and not cint(reopen):", body)
-        refused = body.index("not cint(reopen)")
-        cancelled = body.index("doc.cancel()")
-        self.assertLess(refused, cancelled)
-        self.assertIn('ptype="cancel"', body)
-        self.assertIn("first.amended_from = original", body)
+        refused = body.index("order_split.unconfirmed(doc, reopen)")
+        placed = body.index("order_split.place(")
+        self.assertLess(refused, placed)
 
     def test_permissions(self):
         self.assertIn('ptype="submit" if doc.docstatus == 1', SOURCE)
         body = SOURCE.split("def split_amounts(")[1]
-        self.assertIn('ptype="submit" if doc.docstatus == 1 else "write"',
-                      body)
+        self.assertIn("order_split.load(transfer_name)", body)
 
     def test_a_bank_without_dated_transfers_is_asked_first(self):
         asked = SOURCE.index("_refuse_unsupported(docs, True)")
@@ -127,12 +124,14 @@ class TestTheEndpoints(unittest.TestCase):
         self.assertLess(asked, changed)
 
     def test_a_later_part_is_held_by_the_bank(self):
+        """keep_here is False for a part after today: the bank holds it."""
         self.assertIn(
-            'target.manage_due_date = 0 if part["date"] > today else 1',
-            SOURCE)
+            'p["date"] <= today)',
+            SOURCE.split("def split_amounts(")[1])
 
     def test_the_copy_carries_no_end_to_end_id(self):
-        self.assertIn("_clean_row(doc.items[0].as_dict())", SOURCE)
+        split = _read_util("order_split.py")
+        self.assertIn("_clean_row(doc.items[0].as_dict())", split)
 
 
 if __name__ == "__main__":

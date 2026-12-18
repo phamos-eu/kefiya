@@ -148,19 +148,25 @@ class TestTheWiring(unittest.TestCase):
     def test_an_approved_order_needs_the_confirmation(self):
         source = _read("utils", "limit_way_out.py")
         body = source.split("def apply(")[1].split("\ndef ")[0]
-        self.assertIn("doc.docstatus == 1 and not cint(reopen)", body)
-        self.assertLess(body.index("not cint(reopen)"),
-                        body.index("doc.cancel()"))
+        # Refused before anything is checked or written; cancelled only in
+        # order_split.place, after the table passed.
+        self.assertLess(body.index("order_split.unconfirmed(doc, reopen)"),
+                        body.index("order_split.place("))
         self.assertLess(body.index("plan.check_table("),
-                        body.index("doc.cancel()"))
-        self.assertIn("first.docstatus = 0", body)
+                        body.index("order_split.place("))
+        split = _read("utils", "order_split.py")
+        self.assertIn("doc.docstatus == 1 and not cint(reopen)", split)
+        self.assertIn("first.docstatus = 0", split)
         dialog = _read("public", "js", "controllers", "limit_way_out.js")
         self.assertIn("frappe.confirm(", dialog)
 
     def test_every_part_is_kept_here_until_its_day(self):
         """A dated order at the bank counts on the day it is SENT."""
         body = _read("utils", "limit_way_out.py").split("def apply(")[1]
-        self.assertIn("target.manage_due_date = 1", body)
+        self.assertIn("[(day, login, amount, True) for", body)
+        split = _read("utils", "order_split.py")
+        self.assertIn("target.manage_due_date = 1 if keep_here else 0",
+                      split)
 
     def test_proposals_never_start_before_the_execution_date(self):
         body = _read("utils", "limit_way_out.py").split("def options(")[1]
