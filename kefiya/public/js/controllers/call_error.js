@@ -44,4 +44,29 @@ frappe.provide("kefiya");
         return "";
     }
     kefiya.call_error = callError;
+
+    // A server that is briefly away -- a deploy puts the site into
+    // maintenance ("SessionStopped"), a proxy answers 502/503/504, the
+    // connection drops (status 0). Such an answer says nothing about what
+    // was asked. On 18.12.2026 the page waiting for a Sparkasse release got
+    // {"exc_type":"SessionStopped"} eleven seconds after the bank had asked,
+    // took it for a failed release and stopped asking -- with the release
+    // still open in the app and the order marked as not sent.
+    function callTransient(r) {
+        try {
+            if (!r) return false;
+            var status = r.status;
+            if (status === 0 || status === 502 || status === 503
+                    || status === 504) {
+                return true;
+            }
+            var d = r.responseJSON || r;
+            if (d && d.exc_type === "SessionStopped") return true;
+            return ("" + (r.responseText || "")).indexOf("SessionStopped")
+                !== -1;
+        } catch (ignored) {
+            return false;
+        }
+    }
+    kefiya.call_transient = callTransient;
 })();

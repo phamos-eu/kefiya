@@ -53,5 +53,27 @@ class TestCloseClosesThisWindow(unittest.TestCase):
         self.assertIn("if (this.dialog !== dialog) {", source)
 
 
+class TestAServerBrieflyAwayIsNoFailedRelease(unittest.TestCase):
+    """18.12.2026, 16:53:50: "Freigabe fehlgeschlagen: {"exc_type":
+    "SessionStopped"}" -- the site was in maintenance for a moment, and the
+    page stopped asking for a Sparkasse release the bank still held."""
+
+    def test_the_wait_keeps_asking(self):
+        source = _read("tan_prompt.js")
+        error = source.split("function awaitRelease(opts) {")[1]
+        error = error.split("error: function (r) {")[1][:500]
+        self.assertLess(error.index("kefiya.call_transient(r)"),
+                        error.index('finish("error"'))
+        self.assertIn("setTimeout(ask, every);", error)
+
+    def test_what_counts_as_briefly_away(self):
+        source = _read("call_error.js")
+        body = source.split("function callTransient(r) {")[1]
+        self.assertIn('d.exc_type === "SessionStopped"', body)
+        for status in ("status === 0", "status === 502", "status === 503",
+                       "status === 504"):
+            self.assertIn(status, body)
+
+
 if __name__ == "__main__":
     unittest.main()
