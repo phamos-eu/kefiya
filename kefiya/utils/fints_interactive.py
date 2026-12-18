@@ -21,6 +21,9 @@ from kefiya.utils.fints_masking import mask_iban
 
 class FinTSInteractive:
     def __init__(self, configuration):
+        # The last prompt sent, so a request can hand it back in its answer
+        # as well (see request_tan_prompt).
+        self.last_prompt = None
         if not configuration:
             self.docname = None
             self.enabled = False
@@ -214,4 +217,11 @@ class FinTSInteractive:
             elif request_mfa_confirmation:
                 params["mfa_required"] = True
 
+            # Kept for the answer of the request that asked: the live
+            # connection is not the only way to the screen any more. On
+            # 18.12.2026 a comdirect photoTAN was parked and announced over
+            # it, and no box opened -- the session window's progress, sent
+            # the same way, had not arrived either. The send path hands this
+            # back in its HTTP answer and the page opens the box from there.
+            self.last_prompt = params
             frappe.publish_realtime("fints_tan_interaction_required", params, user=frappe.session.user)

@@ -97,5 +97,30 @@ class TestAFormLeavesOtherListenersAlone(unittest.TestCase):
         self.assertIn('listen("fints_tan_interaction_required"', source)
 
 
+class TestTheBoxComesWithTheAnswer(unittest.TestCase):
+    """18.12.2026, after the deploy: the photoTAN was parked and announced
+    over the live connection, and still no box opened -- the session
+    window's progress, sent the same way, had not arrived either. The
+    prompt now travels in the send's HTTP answer as well."""
+
+    def test_the_answer_carries_the_prompt(self):
+        session = _read("utils", "fints_tan_session.py")
+        settle = session.split("def _settle_tan(")[1].split("\n    def ")[0]
+        self.assertIn('"prompt": getattr(self.interactive, "last_prompt"',
+                      settle)
+        interactive = _read("utils", "fints_interactive.py")
+        kept = interactive.index("self.last_prompt = params")
+        sent = interactive.index(
+            'frappe.publish_realtime("fints_tan_interaction_required"')
+        self.assertLess(kept, sent)
+
+    def test_list_and_form_open_it_once(self):
+        outbox = _read("public", "js", "controllers", "payment_outbox.js")
+        self.assertIn("if (view.tanBoxOpen) return true;", outbox)
+        interactive = _read("public", "js", "controllers",
+                            "fints_interactive.js")
+        self.assertIn("if (!data || frm.kefiya_tan_open) {", interactive)
+
+
 if __name__ == "__main__":
     unittest.main()

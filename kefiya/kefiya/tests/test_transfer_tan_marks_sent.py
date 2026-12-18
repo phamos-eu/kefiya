@@ -37,9 +37,16 @@ class TestTheTransferFormAnswersForTheOrder(unittest.TestCase):
         source = _js("fints_interactive.js")
         branch = _between(source, 'frm.doctype === "Kefiya Transfer"',
                           "return;")
-        self.assertIn("kefiya.tan_prompt(data,", branch)
-        self.assertIn("transfer: {", branch)
-        self.assertIn("names: [frm.doc.name]", branch)
+        self.assertIn("kefiya.interactive.transfer_tan(frm, data);", branch)
+        shared = _between(source, "transfer_tan: function(frm, data) {",
+                          "progressbar: function(frm)")
+        self.assertIn("kefiya.tan_prompt(data,", shared)
+        self.assertIn("transfer: {", shared)
+        self.assertIn("names: [frm.doc.name]", shared)
+        # And from the send's answer, not only the live connection.
+        flow = _js("fints_transfer_flow.js")
+        self.assertIn("kefiya.interactive.transfer_tan(frm, msg.prompt);",
+                      flow)
 
     def test_it_branches_off_before_the_logins_answer(self):
         """The box below answers for the login (resolve_tan_interaction)."""
