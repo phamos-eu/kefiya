@@ -384,10 +384,25 @@ kefiya.payment_outbox = function (root) {
 	// what has left since the balance was read -- the figure a send is
 	// checked against. Nothing where this reader may not see it or nobody
 	// fetched the account: a zero would be a statement about money.
-	function fundsLine(r) {
+	// The paying account's IBAN, from the payers the server sent along.
+	function payingIban(r) {
+		const p = (view.payers || []).find(function (x) {
+			return x.login === r.kefiya_login;
+		});
+		return (p && p.iban) || "";
+	}
+
+	// The liquidity line of the tooltip: what the account still carries and
+	// what that is made of. Nothing where the reader may not see balances.
+	function liquidityText(r) {
 		const f = view.funds[r.kefiya_login];
 		if (!f) return "";
-		const title = __("Balance {0}", [money(f.balance)])
+		return __("Available on the paying account: {0}", [money(f.left)])
+			+ "\n" + fundsDetail(f);
+	}
+
+	function fundsDetail(f) {
+		return __("Balance {0}", [money(f.balance)])
 			+ (f.credit_line
 				? " · " + __("overdraft {0}", [money(f.credit_line)]) : "")
 			+ (f.in_flight
@@ -396,6 +411,12 @@ kefiya.payment_outbox = function (root) {
 			+ (f.as_of
 				? " · " + __("as at {0}",
 					[frappe.datetime.str_to_user(f.as_of)]) : "");
+	}
+
+	function fundsLine(r) {
+		const f = view.funds[r.kefiya_login];
+		if (!f) return "";
+		const title = fundsDetail(f);
 		return "<div class='zk-sub' title=\"" + esc(title) + "\""
 			+ (f.left < 0 ? " style='color:#A32D2D'" : "") + ">"
 			+ esc(__("available {0}", [money(f.left)])) + "</div>";
@@ -430,11 +451,19 @@ kefiya.payment_outbox = function (root) {
 		return out;
 	}
 
+	// The row's tooltip: the order, why it cannot go out as it stands, and
+	// what the paying account still carries (asked for on 18.12.2026).
 	function rowTitle(r) {
+		const parts = [r.name];
 		const reasons = whyNot(r);
-		if (!reasons.length) return __("Open this order");
-		return __("Cannot go out as it stands:") + "\n• "
-			+ reasons.join("\n• ") + "\n\n" + __("Open this order");
+		if (reasons.length) {
+			parts.push(__("Cannot go out as it stands:") + "\n• "
+				+ reasons.join("\n• "));
+		}
+		const liquidity = liquidityText(r);
+		if (liquidity) parts.push(liquidity);
+		parts.push(__("Open this order"));
+		return parts.join("\n\n");
 	}
 
 	function splitButton(r) {
@@ -729,8 +758,13 @@ kefiya.payment_outbox = function (root) {
 					+ ";background:" + st.bg + "'>" + esc(st.label)
 					+ "</span></td>"
 				+ "<td>" + esc(r.bank_account || "")
+					+ (payingIban(r)
+						? "<div class='zk-sub zk-iban'>"
+							+ esc(kefiya.iban_pretty(payingIban(r))) + "</div>"
+						: "")
 					+ "<div class='zk-sub'>" + esc(r.company || "")
-					+ "</div>" + fundsLine(r) + "</td>"
+					+ "</div>" + fundsLine(r)
+					+ "<div class='zk-sub'>" + esc(r.name) + "</div></td>"
 				+ "<td><b>" + esc(who) + "</b><div class='zk-sub'>" + sub
 					+ "</div></td>"
 				+ "<td>" + due + "</td>"

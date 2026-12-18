@@ -72,6 +72,16 @@ class TestTheListShowsIt(unittest.TestCase):
         self.assertIn('title=\\"" + esc(rowTitle(r)) + "\\">"', source)
         self.assertIn("(r.doubles || []).length", source)
 
+    def test_the_row_names_iban_order_and_liquidity(self):
+        """18.12.2026: the paying account with its IBAN, the order number,
+        and the liquidity in the tooltip."""
+        source = self._read("public", "js", "controllers",
+                            "payment_outbox.js")
+        self.assertIn("kefiya.iban_pretty(payingIban(r))", source)
+        self.assertIn("+ esc(r.name) + \"</div></td>\"", source)
+        title = source.split("function rowTitle(r) {")[1].split("\n\t}")[0]
+        self.assertIn("liquidityText(r)", title)
+
 
 if __name__ == "__main__":
     unittest.main()
