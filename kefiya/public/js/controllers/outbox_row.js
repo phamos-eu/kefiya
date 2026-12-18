@@ -109,4 +109,19 @@ frappe.provide("kefiya");
 			+ "' data-split='" + esc(r.name) + "' title=\"" + esc(why) + "\">"
 			+ esc(__("Split")) + "</button></div>";
 	};
+	// A collective order can be split into one order per payment.
+	kefiya.outbox_may_unbundle = function (r, can) {
+		if (r.docstatus === 2 || r.status === "Sent"
+				|| r.status === "Scheduled at Bank") return false;
+		if ((r.items || []).length < 2) return false;
+		return r.docstatus === 1 ? !!(can || {}).submit : !!(can || {}).write;
+	};
+
+	kefiya.outbox_unbundle_button = function (r, can) {
+		if (!kefiya.outbox_may_unbundle(r, can)) return "";
+		return "<div><button class='btn btn-xs btn-default' data-unbundle='"
+			+ esc(r.name) + "' title=\""
+			+ esc(__("One order per payment, so the bookkeeping can tell them apart"))
+			+ "\">" + esc(__("Into single orders")) + "</button></div>";
+	};
 })();

@@ -1169,3 +1169,11 @@ No part can be handed to the bank before today.,Kein Teil kann vor heute an die 
 No part can be executed before it is handed to the bank.,"Kein Teil kann ausgeführt werden, bevor er an die Bank geht."
 The day it is handed to the bank must be before its execution date.,Der Tag der Übergabe an die Bank muss vor dem Ausführungstag liegen.
 Handed to the bank today instead of on its planned day.,Heute statt am geplanten Tag an die Bank gegeben.
+{0} has only one payment.,{0} enthält nur eine Zahlung.
+"Split into single orders, one per payment: {0}.","In Einzelüberweisungen aufgeteilt, eine je Zahlung: {0}."
+Entered again from {0}.,Neu angelegt aus {0}.
+"{0} is approved. It will be cancelled and entered again as {1} drafts, one per payment. Each of them has to be approved and sent again. Continue?","{0} ist freigegeben. Er wird storniert und als {1} Entwürfe neu angelegt, einer je Zahlung. Jeder muss erneut freigegeben und gesendet werden. Fortfahren?"
+"Split {0} into {1} orders, one per payment?","{0} in {1} Aufträge aufteilen, einen je Zahlung?"
+Split into single orders,In Einzelüberweisungen aufgeteilt
+"One order per payment, so the bookkeeping can tell them apart","Ein Auftrag je Zahlung, damit die Buchhaltung sie unterscheiden kann"
+Into single orders,Einzeln

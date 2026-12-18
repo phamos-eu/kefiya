@@ -151,6 +151,17 @@ frappe.ui.form.on("Kefiya Transfer", {
 			});
 		}
 
+		// A collective order into one order per payment (18.12.2026): one
+		// booking over the total tells the bookkeeping nothing.
+		if (!frm.is_new() && frm.doc.docstatus < 2
+				&& !["Sent", "Scheduled at Bank"].includes(frm.doc.status)
+				&& (frm.doc.items || []).length > 1 && kefiya.unbundle_order) {
+			frm.add_custom_button(__("Into single orders"), function () {
+				kefiya.unbundle_order(frm.doc,
+					{ changed: function () { frm.reload_doc(); } });
+			});
+		}
+
 		kefiya_render_summary(frm);
 	},
 

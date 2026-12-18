@@ -561,6 +561,7 @@ kefiya.payment_outbox = function (root) {
 					+ (r.instant_payment
 						? "<div>" + __("Instant payment") + "</div>" : "")
 					+ kefiya.outbox_split_button(r, view.can)
+					+ kefiya.outbox_unbundle_button(r, view.can)
 					+ "</td></tr>";
 		});
 		return h + "</tbody></table>";
@@ -699,19 +700,30 @@ kefiya.payment_outbox = function (root) {
 			};
 		});
 
+		root.querySelectorAll("[data-unbundle]").forEach(function (b) {
+			b.onclick = function (e) {
+				e.preventDefault();
+				e.stopPropagation();
+				kefiya.unbundle_order(rowOf(b.getAttribute("data-unbundle")),
+					{ changed: load });
+			};
+		});
+
 		root.querySelectorAll("tr.zk-row").forEach(function (tr) {
 			const open = function (e) {
 				// The checkbox is in the row and does something else, and so
 				// does the split button.
 				if (e.target && e.target.closest
 						&& (e.target.closest(".zk-cx")
-							|| e.target.closest("[data-split]"))) return;
+							|| e.target.closest("[data-split]")
+							|| e.target.closest("[data-unbundle]"))) return;
 				details(tr.getAttribute("data-n"));
 			};
 			tr.onclick = open;
 			tr.onkeydown = function (e) {
 				if (e.target && e.target.closest
-						&& e.target.closest("[data-split]")) return;
+						&& (e.target.closest("[data-split]")
+							|| e.target.closest("[data-unbundle]"))) return;
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
 					open(e);
@@ -753,6 +765,7 @@ kefiya.payment_outbox = function (root) {
 			payers: view.payers,
 			canWrite: !!view.can.write,
 			canSplit: kefiya.outbox_may_split(r, view.can),
+			canUnbundle: kefiya.outbox_may_unbundle(r, view.can),
 			sendNow: sendNow,
 			funds: view.funds[r.kefiya_login] || null,
 			onChanged: load,

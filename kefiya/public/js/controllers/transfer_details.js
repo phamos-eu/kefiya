@@ -69,6 +69,15 @@ kefiya.transfer_details = function (row, options) {
 		}, row.short ? "btn-warning" : "btn-default");
 	}
 
+	// A collective order into one order per payment.
+	if (options.canUnbundle && kefiya.unbundle_order) {
+		dialog.add_custom_action(__("Into single orders"), function () {
+			dialog.hide();
+			kefiya.unbundle_order(row,
+				{ changed: options.onChanged || function () {} });
+		}, "btn-default");
+	}
+
 	const field = dialog.fields_dict.body;
 	field.$wrapper.html(kefiya.transfer_details_html(row, undefined,
 		options.funds));
