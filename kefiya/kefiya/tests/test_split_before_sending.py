@@ -148,6 +148,20 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         check = _read("utils", "funds_check.py").split("def check(")[1]
         self.assertIn("standing(login, exclude=", check)
 
+    def test_the_most_one_transfer_can_be(self):
+        """18.12.2026: the paying account shows the most a transfer can be
+        -- the smaller of what the account carries and what the bank's
+        limit leaves today -- and the figures behind it in the tooltip."""
+        outbox = _read("utils", "outbox.py")
+        today = outbox.split("def _limit_today(")[1].split("\ndef ")[0]
+        self.assertIn('"max": min(left, room)', today)
+        self.assertIn('"max": left}', today)   # no limit known
+        self.assertIn("_room_function(exclude=[])(login, nowdate(), [])",
+                      today)
+        row = _read("public", "js", "controllers", "outbox_row.js")
+        self.assertIn('__("at most {0}", [money(most)])', row)
+        self.assertIn('"left of the limit {0}"', row)
+
     def test_the_outbox_data_says_what_is_short(self):
         source = _read("utils", "outbox.py")
         self.assertIn('"funds": funds,', source)

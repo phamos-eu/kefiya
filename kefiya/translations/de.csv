@@ -1158,7 +1158,6 @@ Stop waiting and close,Nicht mehr warten und schließen
 Fetching the current bookings of this account …,Die aktuellen Buchungen dieses Kontos werden abgerufen …
 Checked again after fetching the account.,Nach dem Abruf des Kontos erneut geprüft.
 After the fetch the account covers this order.,Nach dem Abruf deckt das Konto diesen Auftrag.
-Available on the paying account: {0},Verfügbar auf dem abgehenden Konto: {0}
 No recent balance is known for this account. It is fetched when the order is refused for it.,Für dieses Konto ist kein aktueller Saldo bekannt. Es wird abgerufen, sobald der Auftrag deswegen abgelehnt wird.
 To the bank on,An die Bank am
 "On {0} — handed to the bank on {1}, held here until then","Am {0} — geht am {1} an die Bank, bis dahin wartet er hier"
@@ -1177,3 +1176,9 @@ Entered again from {0}.,Neu angelegt aus {0}.
 Split into single orders,In Einzelüberweisungen aufgeteilt
 "One order per payment, so the bookkeeping can tell them apart","Ein Auftrag je Zahlung, damit die Buchhaltung sie unterscheiden kann"
 Into single orders,Einzeln
+at most {0},max. {0}
+"At most from the paying account: {0}","Höchstens vom abgehenden Konto: {0}"
+Limit {0},Limit {0}
+already sent {0},bereits gesendet {0}
+left of the limit {0},Rest Limit {0}
+No transfer limit known,Kein Überweisungslimit bekannt

@@ -374,7 +374,9 @@ kefiya.transfer_details_html = function (row, files, funds) {
 		+ box(__("Paying account"), esc(row.bank_account || "")
 			+ (funds
 				? "<div class='text-muted small'>"
-					+ esc(__("available {0}", [money(funds.left)]))
+					+ esc(__("at most {0}", [money(
+						(funds.max === undefined || funds.max === null)
+							? funds.left : funds.max)]))
 					+ (funds.credit_line
 						? " · " + esc(__("overdraft {0}",
 							[money(funds.credit_line)]))
