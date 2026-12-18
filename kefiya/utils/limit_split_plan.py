@@ -15,13 +15,11 @@ partial_payment_plan uses (transfer_limit._room_function). The window logic
 
 import datetime
 
-from kefiya.utils.standing_order_schedule import is_banking_day
-
 #: Rounding, not leniency.
 CENT = 0.005
 
-#: How far ahead a proposal may reach. A payment that needs more banking
-#: days than this is not one to plan in a dialog.
+#: How far ahead a proposal may reach. A payment that needs more days than
+#: this is not one to plan in a dialog.
 MAX_DAYS = 15
 
 
@@ -41,19 +39,16 @@ def cents_down(value):
     return int(round(float(value or 0) * 100, 6)) / 100.0
 
 
-def banking_days(today, count):
-    """``today`` and the banking days after it, ``count`` in all.
+def days_from(start, count):
+    """``start`` and the days after it, ``count`` in all -- calendar days.
 
-    Today is always first, even on a weekend: what counts against the limit
-    is the day an order is sent, and that is when the person sends it.
+    Not banking days: an order can be handed to the bank on a Saturday as
+    well, and it is the day it is handed over that counts against the limit
+    (given on 18.12.2026: "wir koennen auch am Wochenende Ueberweisungen
+    senden"). When the bank executes it is the execution date's business.
     """
-    day = as_date(today)
-    days = [day]
-    while len(days) < count:
-        day = day + datetime.timedelta(days=1)
-        if is_banking_day(day):
-            days.append(day)
-    return days
+    day = as_date(start)
+    return [day + datetime.timedelta(days=k) for k in range(count)]
 
 
 def fill(total, logins, days, room_on):
@@ -84,9 +79,15 @@ def fill(total, logins, days, room_on):
 def check_table(parts, total, today, allowed, room_on):
     """Is this table a valid way to pay ``total`` within every limit?
 
-    :param parts: [{"date", "kefiya_login", "amount"}] as the person left it
+    Every part has two days: the day it is handed to the bank (``date`` --
+    the one the limit counts) and the day the bank executes it
+    (``execution_date``, the order's planned date unless changed). It can be
+    executed later than it is handed over -- a dated order -- never earlier.
+
+    :param parts: [{"date", "execution_date", "kefiya_login", "amount"}] as
+        the person left them
     :param allowed: the accounts this order may be paid from
-    :return: (problem or None, detail, clean [(day, login, amount)])
+    :return: (problem or None, detail, clean [(day, login, amount, executed)])
     """
     today = as_date(today)
     clean = []
@@ -96,14 +97,17 @@ def check_table(parts, total, today, allowed, room_on):
         except (TypeError, ValueError):
             return "amount", None, []
         day = as_date(part.get("date"))
+        executed = as_date(part.get("execution_date") or part.get("date"))
         login = part.get("kefiya_login")
         if amount <= 0:
             return "amount", None, []
         if day is None or day < today:
             return "date", None, []
+        if executed is None or executed < day:
+            return "execution", None, []
         if login not in allowed:
             return "account", login, []
-        clean.append((day, login, amount))
+        clean.append((day, login, amount, executed))
     if len(clean) < 2:
         return "count", None, []
     if abs(sum(p[2] for p in clean) - round(float(total or 0), 2)) > CENT:
@@ -116,5 +120,21 @@ def check_table(parts, total, today, allowed, room_on):
         room = cents_down(room_on(part[1], part[0], planned))
         if part[2] > room + CENT:
             return "limit", (part[0], part[1], room), []
-        planned.append(part)
+        planned.append(part[:3])
     return None, None, clean
+
+
+def timing(handed_over, executed, today):
+    """How a part with these two days is kept: the fields it gets.
+
+    :return: {"execution_date", "manage_due_date", "hand_over_on"}
+    """
+    if executed <= handed_over:
+        # Out on the day it is handed over: waits here until then.
+        return {"execution_date": str(handed_over), "manage_due_date": 1,
+                "hand_over_on": None}
+    # A dated order the bank holds -- handed over today, or kept here until
+    # the day it is to be handed over.
+    return {"execution_date": str(executed), "manage_due_date": 0,
+            "hand_over_on": str(handed_over) if handed_over > today
+            else None}

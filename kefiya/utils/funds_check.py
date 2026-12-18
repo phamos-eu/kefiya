@@ -142,23 +142,26 @@ def exempt(docs, scheduled):
     return left_alone, by_us
 
 
-def check(docs, scheduled=False):
-    """Stop an order the account cannot carry.
+def standing(kefiya_login, exclude=None):
+    """What the account of a login still carries -- the one place it is read.
 
-    :return: an error dict for the caller, or None when it passes
+    The send's check, the outgoing list and the check before a split all
+    read the account from here, so they cannot disagree. They did: the list
+    showed "available" for a balance three days old while the send refused
+    the same order as "no recent balance" (review of 18.12.2026).
+
+    :param exclude: orders not to count as already on their way -- the ones
+        being judged
+    :return: None where the check does not apply (no bank account, or a site
+        without the fields); else {"balance", "credit_line", "fetched_at",
+        "in_flight", "available", "left", "why"} with why None, "unknown" or
+        "stale" and the figures None unless why is None
     """
     import frappe
-    from frappe import _
-    from frappe.utils import flt, fmt_money, now_datetime
+    from frappe.utils import now_datetime
 
-    from kefiya.utils.balance_visibility import may_see_balances
-
-    _exempted, judged = exempt([d for d in (docs or []) if d], scheduled)
-    if not judged:
-        return None
-
-    login = judged[0].kefiya_login
-    bank_account = frappe.db.get_value("Kefiya Login", login, "bank_account")
+    bank_account = frappe.db.get_value("Kefiya Login", kefiya_login,
+                                       "bank_account")
     if not bank_account:
         return None
     meta = frappe.get_meta("Bank Account")
@@ -171,30 +174,64 @@ def check(docs, scheduled=False):
         ["custom_account_balance", "custom_credit_line", STAMP_FIELD],
         as_dict=True) or {}
     fetched_at = account.get(STAMP_FIELD)
-    balance = account.get("custom_account_balance")
     now = now_datetime()
+    flying = in_flight(kefiya_login, fetched_at, now, exclude=exclude)
+    # verdict() over nothing: the rule for "known and recent" stays in one
+    # function, the one the tests run on real dates.
+    fresh = verdict(0, account.get("custom_account_balance"),
+                    account.get("custom_credit_line"), fetched_at, now,
+                    flying)
+    return {
+        "bank_account": bank_account,
+        "balance": account.get("custom_account_balance"),
+        "credit_line": account.get("custom_credit_line"),
+        "fetched_at": fetched_at,
+        "in_flight": flying,
+        "available": fresh["available"],
+        "left": fresh["left"],
+        # "short" is a statement about an order, not about the account.
+        "why": fresh["why"] if fresh["why"] in ("unknown", "stale")
+        else None,
+    }
 
-    flying = in_flight(login, fetched_at, now,
-                       exclude=[d.name for d in judged])
-    total = sum(flt(d.total_amount) for d in judged)
-    answer = verdict(total, balance, account.get("custom_credit_line"),
-                     fetched_at, now, flying)
-    if answer["ok"]:
+
+def check(docs, scheduled=False):
+    """Stop an order the account cannot carry.
+
+    :return: an error dict for the caller, or None when it passes
+    """
+    from frappe import _
+    from frappe.utils import flt, fmt_money
+
+    from kefiya.utils.balance_visibility import may_see_balances
+
+    _exempted, judged = exempt([d for d in (docs or []) if d], scheduled)
+    if not judged:
         return None
 
+    login = judged[0].kefiya_login
+    account = standing(login, exclude=[d.name for d in judged])
+    if account is None:
+        return None
+
+    total = sum(flt(d.total_amount) for d in judged)
+    if account["why"] is None and total <= account["left"] + EPSILON:
+        return None
+    why = account["why"] or "short"
+
     seen = may_see_balances()
-    if answer["why"] in ("unknown", "stale"):
+    if why in ("unknown", "stale"):
         message = _(
             "No recent balance is known for {0}, so it cannot be checked"
             " whether the account covers this transfer. Fetch the account,"
-            " then send again.").format(bank_account)
+            " then send again.").format(account["bank_account"])
     elif seen:
         message = _(
             "{0} would leave the account below what is available: {1}"
             " available (balance and credit line), {2} already on its way,"
             " {3} left.").format(
-                fmt_money(total), fmt_money(answer["available"]),
-                fmt_money(flying), fmt_money(answer["left"]))
+                fmt_money(total), fmt_money(account["available"]),
+                fmt_money(account["in_flight"]), fmt_money(account["left"]))
     else:
         # Not this reader's to see -- the refusal must not tell them the
         # balance it refused against.
@@ -202,17 +239,17 @@ def check(docs, scheduled=False):
     # What the way out of this refusal needs (funds_way_out): the orders, and
     # whether one of them can be split. "left" only for whoever may see
     # balances -- it would tell the others the balance it was refused against.
-    return {"status": "error", "over_funds": True, "why": answer["why"],
+    one = judged[0] if len(judged) == 1 else None
+    return {"status": "error", "over_funds": True, "why": why,
             "message": message,
             "names": [d.name for d in judged], "kefiya_login": login,
             "total": total,
-            "left": answer["left"] if seen else None,
-            # An approved order too: funds_way_out cancels it and enters it
+            "left": account["left"] if seen else None,
+            # An approved order too: the split cancels it and enters it
             # again, after the person confirmed exactly that.
-            "can_split": 1 if (len(judged) == 1
-                               and getattr(judged[0], "docstatus", 1)
-                               in (0, 1)
-                               and len(getattr(judged[0], "items", None)
+            "can_split": 1 if (one is not None
+                               and getattr(one, "docstatus", 1) in (0, 1)
+                               and len(getattr(one, "items", None)
                                        or []) == 1) else 0,
-            "approved": 1 if (len(judged) == 1 and getattr(
-                judged[0], "docstatus", 0) == 1) else 0}
+            "approved": 1 if (one is not None
+                              and getattr(one, "docstatus", 0) == 1) else 0}

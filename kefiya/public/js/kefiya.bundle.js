@@ -61,6 +61,9 @@ import "./controllers/funds_way_out";
 import "./controllers/limit_way_out";
 import "./controllers/split_offer";
 import "./controllers/transfer_again";
+// What a row of the outgoing list says, and the filters above it.
+import "./controllers/outbox_row";
+import "./controllers/outbox_filters";
 import "./controllers/payment_outbox";
 // Correcting the forecast by hand. The form, the list and any page that shows
 // the forecast use the same three dialogs.

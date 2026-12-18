@@ -1369,13 +1369,13 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
         # (pay_now) instead of leaving the date to be changed by hand.
         return {"status": "error", "not_due_yet": True,
                 "names": [transfer_name],
-                "due": str(doc.execution_date),
+                "due": str(_due_day(doc)),
                 "message": _(
             "{0} is due on {1} and is managed here, so it is presented for"
             " release on that day. To pay it now set the execution date to"
             " today; to let the bank hold it, untick \"Manage the due date"
             " ourselves\"."
-        ).format(transfer_name, frappe.utils.formatdate(doc.execution_date))}
+        ).format(transfer_name, frappe.utils.formatdate(_due_day(doc)))}
 
     _due_dated_goes_today([doc])
     scheduled = _bank_holds_the_date(doc)
@@ -1549,11 +1549,24 @@ def present_due_transfers():
         },
         pluck="name",
     )
+    # And a dated order whose day to be handed to the bank has come: the
+    # bank holds it from then on until its execution date.
+    names += [name for name in frappe.get_all(
+        "Kefiya Transfer",
+        filters={
+            "docstatus": 1,
+            "status": "Approved",
+            "manage_due_date": 0,
+            "on_hold": 0,
+            "hand_over_on": ("<=", nowdate()),
+        },
+        pluck="name") if name not in names]
     for name in names:
         doc = frappe.get_doc("Kefiya Transfer", name)
         doc.db_set("status", "Due")
         try:
-            _announce_due_transfer(doc, formatdate(doc.execution_date))
+            _announce_due_transfer(
+                doc, formatdate(_due_day(doc) or doc.execution_date))
         except Exception:
             # The status is what the outbox is read from; a failed ToDo must
             # not hide a payment that is due.
@@ -1837,7 +1850,7 @@ def _held_by_the_bank_is_never_instant(docs):
 
 
 @frappe.whitelist()
-def pay_now(transfer_names):
+def pay_now(transfer_names: str | list):
     """Bring orders kept here for a later day forward to today.
 
     The way out of "is due on ... and is managed here": the page asks, and
@@ -1868,6 +1881,15 @@ def pay_now(transfer_names):
             doc=doc, throw=True)
         if not _not_due_yet(doc):
             continue
+        if doc.get("hand_over_on"):
+            # A dated order waiting to be handed over: handed over today,
+            # still executed on its date by the bank.
+            doc.hand_over_on = None
+            doc.save()
+            doc.add_comment("Info", _(
+                "Handed to the bank today instead of on its planned day."))
+            changed.append(name)
+            continue
         doc.execution_date = nowdate()
         doc.manage_due_date = 1
         doc.save()
@@ -1878,12 +1900,26 @@ def pay_now(transfer_names):
 
 
 def _not_due_yet(doc):
-    """True for an order we manage that has not reached its day."""
-    from frappe.utils import cint, getdate, nowdate
+    """True for an order we keep that has not reached its day.
 
-    if not cint(doc.manage_due_date):
-        return False
-    return getdate(doc.execution_date or nowdate()) > getdate(nowdate())
+    Its day is the execution date for an order held here, and the day it is
+    handed to the bank (hand_over_on) for a dated order that waits here
+    until then -- see limit_split_plan.timing.
+    """
+    from frappe.utils import getdate, nowdate
+
+    return getdate(_due_day(doc) or nowdate()) > getdate(nowdate())
+
+
+def _due_day(doc):
+    """The day an order we keep goes out, or None where we keep nothing."""
+    from frappe.utils import cint
+
+    if doc.get("hand_over_on"):
+        return doc.hand_over_on
+    if cint(doc.manage_due_date):
+        return doc.execution_date
+    return None
 
 
 def _unsupported_schedule_message(doc):
@@ -2070,11 +2106,11 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
             ).format(name)}
         if _not_due_yet(doc):
             return {"status": "error", "not_due_yet": True, "names": [name],
-                    "due": str(doc.execution_date),
+                    "due": str(_due_day(doc)),
                     "message": _(
                 "{0} is due on {1} and is managed here. It is presented for"
                 " release on that day; deselect it."
-            ).format(name, frappe.utils.formatdate(doc.execution_date))}
+            ).format(name, frappe.utils.formatdate(_due_day(doc)))}
         docs.append(doc)
 
     # One message carries one execution date, so a batch cannot mix orders the

@@ -10,8 +10,8 @@
 // limit) and funds_way_out (parts the account carries) -- opened only from the
 // refusal of a send. This asks the server the same two questions first
 // (split_check.check) and opens the dialog the refusal would have opened. An
-// order that fits can be split all the same: the server says which dialog can
-// plan it. changed() reloads whatever shows the orders.
+// order that fits can be split all the same, in the same table. changed()
+// reloads whatever shows the orders.
 
 frappe.provide("kefiya");
 
@@ -31,13 +31,14 @@ kefiya.offer_split = function (name, opts) {
 			return;
 		}
 		const pass = { changed: opts.changed, sendNow: opts.sendNow };
-		if (m.way === "limit" && kefiya.limit_way_out) {
-			kefiya.limit_way_out(m, pass);
+		// Not covered: first the account is fetched and checked again, with
+		// a dated transfer and the split table on offer. Otherwise straight
+		// to the one split table.
+		if (m.over_funds && kefiya.funds_way_out) {
+			kefiya.funds_way_out(m, pass);
 			return;
 		}
-		if (kefiya.funds_way_out) {
-			kefiya.funds_way_out(m, pass);
-		}
+		kefiya.limit_way_out(m, pass);
 	});
 };
 

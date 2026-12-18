@@ -1,14 +1,18 @@
 // Copyright (c) 2026, Phamos GmbH and contributors
 // For license information, please see license.txt
 //
-// The way out of "over the bank's transfer limit".
+// Split an order into parts -- the one table for it.
 //
-//   kefiya.limit_way_out(answer, { changed: fn })
+//   kefiya.limit_way_out(answer, { changed: fn, sendNow: fn(name) })
 //
-// answer is what the send came back with (over_limit, names, can_split,
-// message). The dialog asks the server for proposals and for what is still
-// free per account and day, and shows them as a table the person edits:
-// day, account and amount of every part. "Place parts" hands the table back;
+// answer names the order (names) and, where a send or a check refused it,
+// why (message, over_limit). The dialog asks the server for proposals and
+// for what is still free per account and day, and shows them as a table the
+// person edits: for every part the day it is handed to the bank (the one
+// the limit counts), the day the bank executes it (the order's planned date
+// unless changed), account and amount. One table for paying in instalments
+// and for paying the whole amount on one date (18.12.2026, which replaced
+// "Pay in parts"). "Place parts" hands the table back;
 // the server checks it again and creates one draft per part. An approved
 // order is cancelled and entered again first -- only after a confirmation
 // that says so. changed() reloads whatever shows the orders.
@@ -29,12 +33,16 @@ kefiya.limit_way_out = function (answer, opts) {
 	let parts = [];
 
 	const d = new frappe.ui.Dialog({
-		title: __("Over the bank's limit — split into parts"),
+		title: m.over_limit
+			? __("Over the bank's limit — split into parts")
+			: __("Split into parts"),
 		size: "extra-large",
 		fields: [
 			{ fieldtype: "HTML", fieldname: "why",
-				options: "<div class='alert alert-warning' style='margin-bottom:12px'>"
-					+ esc(m.message || "") + "</div>" },
+				options: m.message
+					? "<div class='alert alert-warning' style='margin-bottom:12px'>"
+						+ esc(m.message) + "</div>"
+					: "" },
 			{ fieldtype: "HTML", fieldname: "body",
 				options: "<div class='text-muted'>" + __("Loading proposals …")
 					+ "</div>" },
@@ -50,8 +58,10 @@ kefiya.limit_way_out = function (answer, opts) {
 		return a ? (a.bank_account || a.kefiya_login) : login;
 	}
 
+	// Every account the server offers: the order's own one always, others
+	// of the same company where their limit is known.
 	function usable() {
-		return (info.accounts || []).filter(function (a) { return a.limit; });
+		return info.accounts || [];
 	}
 
 	// What is left on an account on a day once the table's own rows are
@@ -59,7 +69,7 @@ kefiya.limit_way_out = function (answer, opts) {
 	// check when placing is what counts.
 	function leftAfter(login, date) {
 		const base = ((info.room || {})[login] || {})[date];
-		if (base === undefined) return null;
+		if (base === undefined || base === null) return null;
 		let used = 0;
 		parts.forEach(function (p) {
 			if (p.kefiya_login === login && p.date === date) {
@@ -97,12 +107,12 @@ kefiya.limit_way_out = function (answer, opts) {
 				}).join(" ") + "</div>";
 		} else {
 			h += "<div class='text-muted' style='margin-bottom:10px'>"
-				+ __("No proposal fits within the next banking days. Enter the"
-					+ " parts yourself.") + "</div>";
+				+ __("No proposal. Enter the parts yourself.") + "</div>";
 		}
 		h += "<table class='table table-bordered' style='margin-bottom:6px'>"
 			+ "<thead><tr><th>" + __("Part no.") + "</th><th>"
-			+ __("Day") + "</th><th>" + __("Account") + "</th><th>"
+			+ __("To the bank on") + "</th><th>" + __("Executed on")
+			+ "</th><th>" + __("Account") + "</th><th>"
 			+ __("Amount") + "</th><th>" + __("Left that day") + "</th>"
 			+ "<th></th></tr></thead><tbody>";
 		parts.forEach(function (p, i) {
@@ -111,6 +121,10 @@ kefiya.limit_way_out = function (answer, opts) {
 				+ "<td><input type='date' class='form-control' min='"
 				+ esc(info.today) + "' data-i='" + i + "' data-k='date'"
 				+ " value='" + esc(p.date || "") + "'></td>"
+				+ "<td><input type='date' class='form-control' min='"
+				+ esc(p.date || info.today) + "' data-i='" + i
+				+ "' data-k='execution_date' value='"
+				+ esc(p.execution_date || "") + "'></td>"
 				+ "<td><select class='form-control' data-i='" + i
 				+ "' data-k='kefiya_login'>" + options(p.kefiya_login)
 				+ "</select></td>"
@@ -128,9 +142,7 @@ kefiya.limit_way_out = function (answer, opts) {
 			+ __("Add a part") + "</button>"
 			+ " <span class='small' data-rest='1'></span>"
 			+ "<p class='text-muted small' style='margin-top:10px'>"
-			+ __("Each part becomes a draft of its own, kept here until its"
-				+ " day and then approved and sent like any order, each with"
-				+ " its own TAN. The purpose says which part it is.")
+			+ __("Each part becomes a draft of its own, approved and sent like any order, each with its own TAN. Executed on the day it is handed to the bank, it waits here until then; executed later, the bank holds it as a dated order, and it waits here until the day it is handed over. The purpose says which part it is.")
 			+ "</p>";
 		if (info.approved) {
 			h += "<div class='alert alert-info small' style='margin-top:6px'>"
@@ -158,6 +170,15 @@ kefiya.limit_way_out = function (answer, opts) {
 			const update = function () {
 				const p = parts[Number(inp.getAttribute("data-i"))];
 				p[inp.getAttribute("data-k")] = inp.value;
+				// Never executed before it is handed over: a later hand-over
+				// day takes the execution day with it.
+				if (inp.getAttribute("data-k") === "date" && p.date
+						&& (!p.execution_date || p.execution_date < p.date)) {
+					p.execution_date = p.date;
+					const ex = el.querySelector("[data-i='"
+						+ inp.getAttribute("data-i") + "'][data-k='execution_date']");
+					if (ex) { ex.value = p.date; ex.min = p.date; }
+				}
 				// The "left" column depends on every row with the same day
 				// and account, so it is redrawn for all of them.
 				parts.forEach(function (q, j) {
@@ -190,6 +211,7 @@ kefiya.limit_way_out = function (answer, opts) {
 			const r = rest();
 			const last = parts[parts.length - 1];
 			parts.push({ date: last ? last.date : info.today,
+				execution_date: last ? last.execution_date : info.planned,
 				kefiya_login: last ? last.kefiya_login : (usable()[0] || {}).kefiya_login,
 				amount: r > 0 ? r : "" });
 			render();
@@ -200,7 +222,8 @@ kefiya.limit_way_out = function (answer, opts) {
 	function useProposal(index) {
 		const p = (info.proposals || [])[index];
 		parts = p ? p.parts.map(function (x) {
-			return { date: x.date, kefiya_login: x.kefiya_login, amount: x.amount };
+			return { date: x.date, execution_date: x.execution_date,
+				kefiya_login: x.kefiya_login, amount: x.amount };
 		}) : [];
 		render();
 	}
@@ -238,7 +261,9 @@ kefiya.limit_way_out = function (answer, opts) {
 				+ " {1} drafts, one per part. Each of them has to be approved"
 				+ " and sent again. Continue?", [esc(info.name), parts.length])
 				+ "<ul style='margin-top:8px'>" + parts.map(function (p) {
-				return "<li>" + esc(frappe.datetime.str_to_user(p.date)) + " · "
+				return "<li>" + esc(frappe.datetime.str_to_user(p.date)) + " → "
+					+ esc(frappe.datetime.str_to_user(p.execution_date || p.date))
+					+ " · "
 					+ esc(accountLabel(p.kefiya_login)) + " · "
 					+ esc(money(p.amount)) + "</li>";
 			}).join("") + "</ul>",
@@ -261,8 +286,9 @@ kefiya.limit_way_out = function (answer, opts) {
 		if ((info.proposals || []).length) {
 			useProposal(0);
 		} else {
-			parts = [{ date: info.today, kefiya_login: (usable()[0] || {}).kefiya_login,
-				amount: "" }];
+			parts = [{ date: info.today, execution_date: info.planned,
+				kefiya_login: (usable()[0] || {}).kefiya_login,
+				amount: info.total }];
 			render();
 		}
 	});

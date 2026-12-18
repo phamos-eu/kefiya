@@ -64,8 +64,10 @@ class TestTheCheckBeforeSending(unittest.TestCase):
                       source)
         self.assertIn("funds_check.check([doc], _bank_holds_the_date(doc))",
                       source)
+        self.assertIn("load(transfer_name)", source)
+        split = _read("utils", "order_split.py")
         self.assertIn('ptype="submit" if doc.docstatus == 1 else "write"',
-                      source)
+                      split)
 
     def test_an_order_kept_for_later_counts_on_its_day(self):
         import types
@@ -92,6 +94,9 @@ class TestTheCheckBeforeSending(unittest.TestCase):
                 def __init__(self, **kw):
                     self.__dict__.update(kw)
 
+                def get(self, key):
+                    return self.__dict__.get(key)
+
             today = datetime.date(2026, 12, 18)
             later = Doc(execution_date="2026-12-22", manage_due_date=1)
             dated = Doc(execution_date="2026-12-22", manage_due_date=0)
@@ -100,6 +105,11 @@ class TestTheCheckBeforeSending(unittest.TestCase):
                              datetime.date(2026, 12, 22))
             self.assertEqual(split_check.counts_on(dated, today), today)
             self.assertEqual(split_check.counts_on(now, today), today)
+            # Dated, waiting here until the day it is handed to the bank.
+            handed = Doc(execution_date="2026-12-22", manage_due_date=0,
+                         hand_over_on="2026-12-19")
+            self.assertEqual(split_check.counts_on(handed, today),
+                             datetime.date(2026, 12, 19))
         finally:
             sys.modules.pop("kefiya.utils.split_check", None)
             for key, value in saved.items():
@@ -115,7 +125,7 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         source = _read("public", "js", "controllers", "payment_outbox.js")
         self.assertIn("kefiya.offer_split(b.getAttribute(\"data-split\")",
                       source)
-        self.assertIn("fundsLine(r)", source)
+        self.assertIn("kefiya.outbox_funds_line(view.funds[", source)
         self.assertIn("view.funds = m.funds || {};", source)
 
     def test_the_details_and_the_form(self):
@@ -129,6 +139,15 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         bundle = _read("public", "js", "kefiya.bundle.js")
         self.assertIn('import "./controllers/split_offer";', bundle)
 
+    def test_list_and_send_read_the_account_from_one_place(self):
+        """Review of 18.12.2026: the list showed "available" for a balance
+        the send refused as too old. Both read funds_check.standing now."""
+        outbox = _read("utils", "outbox.py")
+        self.assertIn("funds_check.standing(login)", outbox)
+        self.assertNotIn("custom_account_balance", outbox)
+        check = _read("utils", "funds_check.py").split("def check(")[1]
+        self.assertIn("standing(login, exclude=", check)
+
     def test_the_outbox_data_says_what_is_short(self):
         source = _read("utils", "outbox.py")
         self.assertIn('"funds": funds,', source)
@@ -136,8 +155,8 @@ class TestEveryPlaceOffersIt(unittest.TestCase):
         self.assertIn('row["short"] = "funds"', source)
 
     def test_an_approved_order_asks_before_it_is_reopened(self):
-        dialog = _read("public", "js", "controllers", "funds_way_out.js")
-        self.assertIn("if (!m.approved) { go(false); return; }", dialog)
+        dialog = _read("public", "js", "controllers", "limit_way_out.js")
+        self.assertIn("if (!info.approved) { go(false); return; }", dialog)
         self.assertIn("reopen: reopen ? 1 : 0", dialog)
 
 
@@ -151,10 +170,9 @@ class TestTheFirstPartCanGoAtOnce(unittest.TestCase):
         self.assertIn("kefiya.split_done = function", source)
         self.assertIn("if (dueNow && opts.sendNow)", source)
 
-    def test_both_dialogs_report_through_it(self):
-        for name in ("limit_way_out.js", "funds_way_out.js"):
-            source = _read("public", "js", "controllers", name)
-            self.assertIn("kefiya.split_done(res,", source, name)
+    def test_the_table_reports_through_it(self):
+        source = _read("public", "js", "controllers", "limit_way_out.js")
+        self.assertIn("kefiya.split_done(res,", source)
 
     def test_the_list_sends_it_the_ordinary_way(self):
         source = _read("public", "js", "controllers", "payment_outbox.js")

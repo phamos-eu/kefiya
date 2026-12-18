@@ -13,14 +13,9 @@ them are offered right in the refusal:
   funds_check does not judge dated transfers at all. Only the date changes:
   that is the one thing an approved order may still be told
   (``allow_on_submit``), so this works on drafts and on approved orders alike.
-* **Split the amount.** Freely chosen parts, each with its own day: what the
-  account carries now goes today, the rest on later days. The parts are the
-  same payment -- recipient, IBAN and purpose stay, the total stays to the
-  cent -- but the amount of an order is what its approval was about, so only a
-  draft can be split. An approved order is cancelled and entered again, by the
-  person whose job that is.
-
-Rules without frappe are in ``check_parts``; the endpoints read and write.
+* **Split the amount** -- in the one split table (limit_way_out), opened
+  from the dialog. This module had a second one until 18.12.2026.
+* **Check again** after fetching the account (``covered``).
 """
 
 import datetime
@@ -28,12 +23,6 @@ import json
 
 import frappe
 from frappe import _
-
-#: Rounding, not leniency.
-CENT = 0.005
-
-#: A purpose line is 140 characters in a SEPA message.
-PURPOSE_MAX = 140
 
 
 def _as_date(value):
@@ -45,55 +34,6 @@ def _as_date(value):
         return datetime.date.fromisoformat(str(value)[:10])
     except ValueError:
         return None
-
-
-def next_banking_day(today):
-    """The first Monday-to-Friday after today. Holidays are the bank's."""
-    day = _as_date(today) + datetime.timedelta(days=1)
-    while day.weekday() >= 5:
-        day = day + datetime.timedelta(days=1)
-    return day
-
-
-def check_parts(parts, total, today):
-    """Is this a valid way to split ``total``?
-
-    :param parts: [{"amount", "date"}] in the order the person entered them
-    :return: (problem key or None, parts with amounts rounded and dates parsed)
-    """
-    today = _as_date(today)
-    clean = []
-    for part in parts or []:
-        try:
-            amount = round(float(part.get("amount") or 0), 2)
-        except (TypeError, ValueError):
-            return "amount", []
-        date = _as_date(part.get("date")) if part.get("date") else today
-        if amount <= 0:
-            return "amount", []
-        if date is None or date < today:
-            return "date", []
-        clean.append({"amount": amount, "date": date})
-    if len(clean) < 2:
-        return "count", []
-    if abs(sum(p["amount"] for p in clean) - round(float(total or 0), 2)) \
-            > CENT:
-        return "sum", []
-    return None, clean
-
-
-def part_purpose(purpose, index, count, word):
-    """The purpose of one part, saying which part it is.
-
-    The recipient matches the payment to an invoice by its purpose, and a
-    part that arrives looking like the whole payment is booked as one. The
-    marker goes in front of nothing the recipient needs: it is appended, and
-    the original is shortened if the line would run over.
-    """
-    marker = " ({0} {1}/{2})".format(word, index, count)
-    base = (purpose or "").strip()
-    room = PURPOSE_MAX - len(marker)
-    return (base[:room].rstrip() + marker).strip()
 
 
 def _usable(doc):
@@ -186,97 +126,3 @@ def make_dated(transfer_names, execution_date):
         doc.save()
     return {"status": "ok", "names": [d.name for d in docs],
             "date": str(date)}
-
-
-@frappe.whitelist()
-def split_amounts(transfer_name: str, parts: str | list,
-                  reopen: int | str = 0):
-    """Split an order into parts the person chose, each with its own day.
-
-    The first part stays on the original document, so its name and history
-    survive. A part dated after today is handed to the bank as a dated
-    transfer; a part for today goes out as an ordinary one.
-
-    An approved order is cancelled and entered again as drafts -- the amount
-    is what its approval was about -- and only when ``reopen`` is set, after
-    the person confirmed exactly that (the rule limit_way_out follows). Every
-    part is then approved and sent like any order.
-
-    :param parts: JSON list of {"amount", "date"}
-    :return: {"status": "ok", "documents": [names], "cancelled"} or an error
-        dict
-    """
-    from frappe.utils import cint, nowdate
-
-    from kefiya.utils.transfer_limit import _clean_row
-
-    doc = frappe.get_doc("Kefiya Transfer", transfer_name)
-    frappe.has_permission("Kefiya Transfer",
-                          ptype="submit" if doc.docstatus == 1 else "write",
-                          doc=doc, throw=True)
-    why = _usable(doc)
-    if why:
-        return {"status": "error", "message": why}
-    if doc.docstatus == 1 and not cint(reopen):
-        return {"status": "error", "message": _(
-            "{0} is approved. It has to be cancelled and entered again to be"
-            " split -- confirm that first.").format(doc.name)}
-    if len(doc.items or []) != 1:
-        return {"status": "error", "message": _(
-            "Only an order with one payment can be split into amounts.")}
-
-    if isinstance(parts, str):
-        parts = json.loads(parts)
-    today = _as_date(nowdate())
-    problem, clean = check_parts(parts, doc.total_amount, today)
-    if problem:
-        return {"status": "error", "message": {
-            "amount": _("Every part needs an amount above zero."),
-            "date": _("No part can be dated before today."),
-            "count": _("Split into at least two parts."),
-            "sum": _("The parts must add up to {0}.").format(
-                frappe.utils.fmt_money(doc.total_amount)),
-        }[problem]}
-
-    original = None
-    first = doc
-    if doc.docstatus == 1:
-        frappe.has_permission("Kefiya Transfer", ptype="cancel", doc=doc,
-                              throw=True)
-        original = doc.name
-        doc.cancel()
-        first = frappe.copy_doc(doc)
-        # copy_doc keeps the docstatus of what it copies -- 2 by now.
-        first.docstatus = 0
-        first.amended_from = original
-        first.status = "Draft"
-
-    row = _clean_row(doc.items[0].as_dict())
-    word = _("Part payment")
-    count = len(clean)
-    created = []
-    for index, part in enumerate(clean, start=1):
-        values = dict(row, amount=part["amount"],
-                      purpose=part_purpose(row.get("purpose"), index, count,
-                                           word))
-        target = first if index == 1 else frappe.new_doc("Kefiya Transfer")
-        if index > 1:
-            for field in ("kefiya_login", "company", "instant_payment",
-                          "standing_order"):
-                target.set(field, doc.get(field))
-        target.execution_date = part["date"]
-        # Later than today: the bank holds it. Today: it goes out now.
-        target.manage_due_date = 0 if part["date"] > today else 1
-        target.items = []
-        target.append("items", values)
-        if target.is_new():
-            target.insert()
-        else:
-            target.save()
-        created.append(target.name)
-
-    if original:
-        frappe.get_doc("Kefiya Transfer", created[0]).add_comment(
-            "Info", _("Entered again from {0} to be paid in {1} parts.")
-            .format(original, count))
-    return {"status": "ok", "documents": created, "cancelled": original}

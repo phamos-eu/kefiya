@@ -13,6 +13,7 @@
   "column_break_head",
   "execution_date",
   "manage_due_date",
+  "hand_over_on",
   "instant_payment",
   "status",
   "on_hold",
@@ -74,6 +75,14 @@
    "fieldname": "manage_due_date",
    "fieldtype": "Check",
    "label": "Manage the due date ourselves"
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "eval:doc.execution_date && !doc.manage_due_date",
+   "description": "Only for a dated order the bank holds: the day it is handed to the bank. Until then it waits here. The bank's transfer limit counts it on this day, and executes it on the execution date -- how a large amount is paid within the limit and still arrives on one day. Empty: handed over as soon as it is sent.",
+   "fieldname": "hand_over_on",
+   "fieldtype": "Date",
+   "label": "Hand to the bank on"
   },
   {
    "default": "1",
@@ -193,7 +202,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-01 12:00:00.000000",
+ "modified": "2026-12-18 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Transfer",

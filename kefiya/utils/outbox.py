@@ -61,6 +61,10 @@ def _blocked_reason(row, today, as_if_approved=False):
         return _("Already sent")
     if row.get("status") == "Scheduled at Bank":
         return _("With the bank until its date")
+    if row.get("hand_over_on") and str(row["hand_over_on"]) > today:
+        # A dated order waiting to be handed to the bank on its day.
+        return _("Not due until {0}").format(
+            frappe.utils.formatdate(row["hand_over_on"]))
     if (row.get("manage_due_date") and row.get("execution_date")
             and str(row["execution_date"]) > today):
         return _("Not due until {0}").format(
@@ -180,7 +184,8 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
         "Kefiya Transfer", filters=filters,
         fields=["name", "kefiya_login", "company", "execution_date", "status",
                 "docstatus", "total_amount", "payment_count", "on_hold",
-                "instant_payment", "manage_due_date", "bank_reference",
+                "instant_payment", "manage_due_date", "hand_over_on",
+                "bank_reference",
                 "vop_pending", "owner", "modified", "creation",
                 "standing_order"],
         order_by='docstatus asc, ifnull(execution_date, "2999-12-31") asc,'
@@ -243,6 +248,8 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
             "execution_date": (str(row["execution_date"])
                                if row.get("execution_date") else None),
             "manage_due_date": frappe.utils.cint(row.get("manage_due_date")),
+            "hand_over_on": (str(row["hand_over_on"])
+                             if row.get("hand_over_on") else None),
             "instant_payment": frappe.utils.cint(row.get("instant_payment")),
             "status": row.get("status"),
             "docstatus": row["docstatus"],
@@ -268,8 +275,9 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
         })
 
     payers = transfer_sources()
-    funds = _funds_by_login(payers, {r["kefiya_login"] for r in out})
-    _mark_short(out, funds, today)
+    standings = _standings({r["kefiya_login"] for r in out})
+    funds = _funds_for_reader(standings)
+    _mark_short(out, standings, today)
     _mark_doubles(out, today)
 
     return {
@@ -296,59 +304,62 @@ def outbox_data(q: str | None = None, show_sent: int | str = 0,
     }
 
 
-def _funds_by_login(payers, logins):
-    """{login: {"balance", "credit_line", "available", "in_flight", "left",
-    "as_of", "currency"}} for the paying accounts in the list.
+def _standings(logins):
+    """funds_check.standing for every paying account in the list, once each.
 
-    The same figures the send is checked against (funds_check): balance and
-    overdraft from the last fetch, less the orders that have left since. An
-    account whose balance this reader may not see, or that nobody fetched,
-    is not in it -- the list then shows nothing rather than a zero.
+    The same figures the send is checked against -- read from one function,
+    so the list cannot say "available" where the send says "no recent
+    balance".
     """
-    from frappe.utils import flt, now_datetime
-
     from kefiya.utils import funds_check
 
-    meta = frappe.get_meta("Bank Account")
-    stamped = meta.has_field(funds_check.STAMP_FIELD)
-    now = now_datetime()
+    return {login: funds_check.standing(login) for login in logins}
+
+
+def _funds_for_reader(standings):
+    """{login: figures} for the list -- only for a reader who may see
+    balances, and only for an account whose balance is known and recent.
+    Elsewhere the list shows nothing rather than a zero or an old number."""
+    from frappe.utils import flt
+
+    from kefiya.utils.balance_visibility import may_see_balances
+
+    if not may_see_balances():
+        return {}
     out = {}
-    for payer in payers or []:
-        login = payer.get("login")
-        if login not in logins or payer.get("hidden"):
+    for login in standings:
+        account = standings[login]
+        if not account or account["why"]:
             continue
-        if payer.get("balance") is None:
-            continue
-        fetched_at = frappe.db.get_value(
-            "Bank Account", payer.get("bank_account"),
-            funds_check.STAMP_FIELD) if stamped else None
-        available = flt(payer.get("balance")) + flt(payer.get("credit_line"))
-        flying = funds_check.in_flight(login, fetched_at, now)
         out[login] = {
-            "balance": flt(payer.get("balance")),
-            "credit_line": flt(payer.get("credit_line")),
-            "available": available,
-            "in_flight": flying,
-            "left": available - flying,
-            "as_of": str(fetched_at or payer.get("as_of") or "") or None,
-            "currency": payer.get("currency"),
+            "balance": flt(account["balance"]),
+            "credit_line": flt(account["credit_line"]),
+            "available": account["available"],
+            "in_flight": account["in_flight"],
+            "left": account["left"],
+            "as_of": str(account["fetched_at"]),
         }
     return out
 
 
-def _mark_short(rows, funds, today):
+def _mark_short(rows, standings, today):
     """Say on each order still here whether it fits -- before it is sent.
 
     "limit": over the bank's transfer limit on the day it would be sent;
-    "funds": more than its account still carries. Each order on its own, the
-    way it would be judged sent on its own. The split it needs is offered
-    from the row (split_check, limit_way_out, funds_way_out).
+    "funds": more than its account still carries, or no recent balance to
+    tell. Each order on its own, the way it would be judged sent on its own;
+    the same rules as the send (transfer_limit.check_batch, funds_check).
+    The split it needs is offered from the row.
     """
-    from frappe.utils import flt
+    from frappe.utils import flt, fmt_money
 
-    from kefiya.utils.split_check import WITH_THE_BANK, counts_on
+    from kefiya.utils import funds_check
+    from kefiya.utils.balance_visibility import may_see_balances
+    from kefiya.utils.order_split import WITH_THE_BANK
+    from kefiya.utils.split_check import counts_on
     from kefiya.utils.transfer_limit import check_batch
 
+    seen = may_see_balances()
     for row in rows:
         row["short"] = None
         if row["docstatus"] == 2 or row.get("status") in WITH_THE_BANK:
@@ -357,24 +368,35 @@ def _mark_short(rows, funds, today):
         try:
             verdict = check_batch([doc], on=counts_on(doc, today))
         except Exception:
+            # Said, not swallowed: a limit check that fails must not read
+            # as "fits". The row stays unmarked; the send checks again.
+            frappe.log_error(title="Kefiya: limit check for the list failed",
+                             message=frappe.get_traceback())
             verdict = {"ok": True}
         if not verdict.get("ok"):
             row["short"] = "limit"
             row["short_reason"] = verdict.get("reason")
             continue
-        account = funds.get(row["kefiya_login"])
+
+        account = standings.get(row["kefiya_login"])
         held_by_bank = (not row.get("manage_due_date")
                         and row.get("execution_date")
                         and str(row["execution_date"]) > str(today))
-        if account and not row.get("standing_order") and not held_by_bank \
-                and flt(row.get("total_amount")) > account["left"] + 0.005:
+        if not account or row.get("standing_order") or held_by_bank:
+            continue
+        if account["why"]:
             row["short"] = "funds"
-            # funds only holds accounts this reader may see the balance of.
+            row["short_reason"] = _(
+                "No recent balance is known for this account. It is fetched"
+                " when the order is refused for it.")
+        elif flt(row.get("total_amount")) > account["left"] \
+                + funds_check.EPSILON:
+            row["short"] = "funds"
             row["short_reason"] = _(
                 "{0} is more than the account still carries: {1} available"
                 " (balance and overdraft, less what is already on its way)."
-            ).format(frappe.utils.fmt_money(row.get("total_amount")),
-                     frappe.utils.fmt_money(account["left"]))
+            ).format(fmt_money(row.get("total_amount")),
+                     fmt_money(account["left"])) if seen else None
 
 
 def _mark_doubles(rows, today):

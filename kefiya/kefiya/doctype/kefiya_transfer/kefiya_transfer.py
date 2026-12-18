@@ -176,6 +176,7 @@ class KefiyaTransfer(Document):
             # error, because the outcome the user wants -- pay it -- is the
             # same either way.
             self.manage_due_date = 1
+        self.keep_hand_over_on_consistent()
 
         self.company = self.company_of_the_paying_account()
         self.drop_instant_where_the_bank_refuses_it()
@@ -306,6 +307,25 @@ class KefiyaTransfer(Document):
             if not row.end_to_end_id:
                 row.end_to_end_id = "{0}-{1}".format(self.name, row.idx)[:35]
 
+    def keep_hand_over_on_consistent(self):
+        """The day a dated order is handed to the bank -- only for an order
+        the bank holds, and before its execution date
+        (limit_split_plan.timing).
+
+        :return: whether hand_over_on is still set
+        """
+        if not self.hand_over_on:
+            return False
+        if cint(self.manage_due_date) or not self.execution_date:
+            # Held here anyway: it goes out on its execution date.
+            self.hand_over_on = None
+            return False
+        if getdate(self.hand_over_on) >= getdate(self.execution_date):
+            frappe.throw(_(
+                "The day it is handed to the bank must be before its"
+                " execution date."))
+        return True
+
     def on_update_after_submit(self):
         """The few things an approved order may still be told.
 
@@ -340,6 +360,8 @@ class KefiyaTransfer(Document):
                 and getdate(self.execution_date) <= now_datetime().date():
             self.manage_due_date = 1
             self.db_set("manage_due_date", 1, update_modified=False)
+        if self.hand_over_on and not self.keep_hand_over_on_consistent():
+            self.db_set("hand_over_on", None, update_modified=False)
 
         # validate() refuses an instant payment the BANK is to hold until a
         # future date -- but validate() does not run on an approved order.
