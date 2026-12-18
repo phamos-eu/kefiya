@@ -1850,7 +1850,7 @@ def _held_by_the_bank_is_never_instant(docs):
 
 
 @frappe.whitelist()
-def pay_now(transfer_names):
+def pay_now(transfer_names: str | list):
     """Bring orders kept here for a later day forward to today.
 
     The way out of "is due on ... and is managed here": the page asks, and

@@ -49,6 +49,9 @@ from frappe.utils import nowdate
 
 from kefiya.utils import limit_split_plan as plan
 from kefiya.utils import order_split
+# Called by its own name, so the permission check in it is seen as this
+# module's own (test_whitelisted_endpoints follows plain calls only).
+from kefiya.utils.order_split import load
 
 
 def _accounts(doc):
@@ -116,9 +119,9 @@ def _rows(parts, planned):
 
 
 @frappe.whitelist()
-def options(transfer_name):
+def options(transfer_name: str):
     """Proposals and the room per account and day -- nothing is changed."""
-    doc, error = order_split.load(transfer_name)
+    doc, error = load(transfer_name)
     if error:
         return {"status": "error", "message": error}
 
@@ -166,7 +169,7 @@ def options(transfer_name):
 
 
 @frappe.whitelist()
-def apply(transfer_name, parts, reopen=0):
+def apply(transfer_name: str, parts: str | list, reopen: int | str = 0):
     """Place the parts as the person left them in the table.
 
     All or nothing: everything is checked before anything is written, and an
@@ -175,7 +178,7 @@ def apply(transfer_name, parts, reopen=0):
     :param reopen: an approved order is cancelled and entered again as a
         draft only when this is set -- after the person confirmed it.
     """
-    doc, error = order_split.load(transfer_name)
+    doc, error = load(transfer_name)
     error = error or order_split.unconfirmed(doc, reopen)
     if error:
         return {"status": "error", "message": error}
