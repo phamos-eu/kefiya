@@ -152,7 +152,8 @@ def _receipt_counts(names, referenced):
 
 
 @frappe.whitelist()
-def outbox_data(q=None, show_sent=0, standing_only=0):
+def outbox_data(q: str | None = None, show_sent: int | str = 0,
+                standing_only: int | str = 0):
     """Everything the outgoing-payments page shows.
 
     :param q: free-text filter over recipient, IBAN, reference, amount
