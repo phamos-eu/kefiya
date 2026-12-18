@@ -278,7 +278,7 @@ kefiya.payment_outbox = function (root) {
 	const kept = kefiya.outbox_settings.read();
 
 	const view = {
-		rows: [], payers: [], can: {}, today: "",
+		rows: [], payers: [], funds: {}, can: {}, today: "",
 		query: "", selected: {},
 		showSent: !!kept.show_sent,
 		standingOnly: !!kept.standing_only,
@@ -295,6 +295,50 @@ kefiya.payment_outbox = function (root) {
 	function money(v) { return format_currency(Number(v || 0)); }
 
 	function dmy(d) { return d ? frappe.datetime.str_to_user(d) : ""; }
+
+	// What the paying account still carries: balance plus overdraft, less
+	// what has left since the balance was read -- the figure a send is
+	// checked against. Nothing where this reader may not see it or nobody
+	// fetched the account: a zero would be a statement about money.
+	function fundsLine(r) {
+		const f = view.funds[r.kefiya_login];
+		if (!f) return "";
+		const title = __("Balance {0}", [money(f.balance)])
+			+ (f.credit_line
+				? " · " + __("overdraft {0}", [money(f.credit_line)]) : "")
+			+ (f.in_flight
+				? " · " + __("already on its way {0}", [money(f.in_flight)])
+				: "")
+			+ (f.as_of
+				? " · " + __("as at {0}",
+					[frappe.datetime.str_to_user(f.as_of)]) : "");
+		return "<div class='zk-sub' title=\"" + esc(title) + "\""
+			+ (f.left < 0 ? " style='color:#A32D2D'" : "") + ">"
+			+ esc(__("available {0}", [money(f.left)])) + "</div>";
+	}
+
+	// Splitting is offered on every order still here with one payment --
+	// before it is sent, not only once a send was refused. Marked where the
+	// server already sees that the limit or the account will not carry it.
+	function maySplit(r) {
+		if (r.docstatus === 2 || r.status === "Sent"
+				|| r.status === "Scheduled at Bank") return false;
+		if ((r.items || []).length !== 1) return false;
+		return r.docstatus === 1 ? !!view.can.submit : !!view.can.write;
+	}
+
+	function splitButton(r) {
+		if (!maySplit(r)) return "";
+		const why = r.short === "limit"
+			? (r.short_reason || __("Over the bank's limit"))
+			: r.short === "funds"
+				? __("More than the account still carries")
+				: __("Split this order into parts");
+		return "<div><button class='btn btn-xs "
+			+ (r.short ? "btn-warning" : "btn-default")
+			+ "' data-split='" + esc(r.name) + "' title=\"" + esc(why) + "\">"
+			+ esc(__("Split")) + "</button></div>";
+	}
 
 	function errText(r) {
 		const fromServer = kefiya.server_message && kefiya.server_message(r);
@@ -342,6 +386,7 @@ kefiya.payment_outbox = function (root) {
 			const m = (r && r.message) || {};
 			view.rows = m.rows || [];
 			view.payers = m.payers || [];
+			view.funds = m.funds || {};
 			view.can = m.can || {};
 			view.today = m.today || "";
 			// Which way the send dialog offers first. It still asks.
@@ -508,15 +553,24 @@ kefiya.payment_outbox = function (root) {
 					+ "</span></td>"
 				+ "<td>" + esc(r.bank_account || "")
 					+ "<div class='zk-sub'>" + esc(r.company || "")
-					+ "</div></td>"
+					+ "</div>" + fundsLine(r) + "</td>"
 				+ "<td><b>" + esc(who) + "</b><div class='zk-sub'>" + sub
 					+ "</div></td>"
 				+ "<td>" + due + "</td>"
 				+ "<td class='r'>" + money(r.total_amount) + "</td>"
 				+ "<td class='r'>" + receiptCell(r) + "</td>"
 				+ "<td class='zk-sub'>" + esc(r.blocked || "")
+					+ (r.short === "limit"
+						? "<div style='color:#A32D2D'>"
+							+ esc(__("Over the bank's limit")) + "</div>"
+						: r.short === "funds"
+							? "<div style='color:#A32D2D'>"
+								+ esc(__("More than the account still carries"))
+								+ "</div>"
+							: "")
 					+ (r.instant_payment
 						? "<div>" + __("Instant payment") + "</div>" : "")
+					+ splitButton(r)
 					+ "</td></tr>";
 		});
 		return h + "</tbody></table>";
@@ -648,15 +702,28 @@ kefiya.payment_outbox = function (root) {
 			th.onclick = function () { sortBy(th.getAttribute("data-col")); };
 		});
 
+		root.querySelectorAll("[data-split]").forEach(function (b) {
+			b.onclick = function (e) {
+				e.preventDefault();
+				e.stopPropagation();
+				kefiya.offer_split(b.getAttribute("data-split"),
+					{ changed: load });
+			};
+		});
+
 		root.querySelectorAll("tr.zk-row").forEach(function (tr) {
 			const open = function (e) {
-				// The checkbox is in the row and does something else.
+				// The checkbox is in the row and does something else, and so
+				// does the split button.
 				if (e.target && e.target.closest
-						&& e.target.closest(".zk-cx")) return;
+						&& (e.target.closest(".zk-cx")
+							|| e.target.closest("[data-split]"))) return;
 				details(tr.getAttribute("data-n"));
 			};
 			tr.onclick = open;
 			tr.onkeydown = function (e) {
+				if (e.target && e.target.closest
+						&& e.target.closest("[data-split]")) return;
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
 					open(e);
@@ -698,6 +765,8 @@ kefiya.payment_outbox = function (root) {
 		kefiya.transfer_details(r, {
 			payers: view.payers,
 			canWrite: !!view.can.write,
+			canSplit: maySplit(r),
+			funds: view.funds[r.kefiya_login] || null,
 			onChanged: load,
 		});
 	}

@@ -40,6 +40,7 @@ from kefiya.utils import pain_payee
 from kefiya.utils import release_outcome
 from kefiya.utils import resume_point
 from kefiya.utils import sepa_descriptor
+from kefiya.utils import tan_challenge
 from kefiya.utils import vop_report
 from kefiya.utils import vop_rule
 from kefiya.utils.fints_interactive import FinTSInteractive  # noqa: F401
@@ -455,6 +456,29 @@ class FinTSController(TanSession):
                 # challenge nobody released in July made an account unable to send
                 # anything in August.
                 if self.__parked_challenge_is_stale():
+                    self.__discard_parked_challenge()
+                elif tan_challenge.typed_tan_missing(
+                        cint(self.kefiya_login.stored_tan_state_decoupled),
+                        tan):
+                    # A photoTAN waits for digits and none came. Any request
+                    # on this access -- a fetch, a second press of Send --
+                    # used to resume it with an empty TAN, and the bank
+                    # refused the order and ended the dialog ("9941 TAN nicht
+                    # numerisch", comdirect, 18.12.2026). Never answered so.
+                    #
+                    # Unattended, while the bank may still keep it: left
+                    # alone, the person may be typing the digits right now.
+                    # Attended: the person has started something new on this
+                    # access, so the unanswered challenge goes -- nothing of
+                    # it reached the bank without its TAN. Not asked again
+                    # for it here: which orders it belongs to is not stored,
+                    # and a TAN typed into a box for the orders on screen
+                    # must never release -- and mark as sent -- other ones.
+                    if not getattr(self.interactive, "enabled", False) \
+                            and tan_challenge.typed_challenge_still_open(
+                                self.kefiya_login.tan_state_updated,
+                                now_datetime()):
+                        raise TanInteractionRequired()
                     self.__discard_parked_challenge()
                 else:
                     self.release_outcome = release_outcome.PENDING

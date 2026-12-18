@@ -77,6 +77,62 @@ def verdict(total, balance, credit_line, fetched_at, now, in_flight=0.0,
     return {"ok": True, "why": None, "available": available, "left": left}
 
 
+def reported_credit_line(line, balance, available):
+    """The overdraft a balance answer states, or None to keep the stored one.
+
+    Only a line above zero counts as stated -- the rule the transfer limit
+    already follows (transfer_limit.pick_binding_limit). A bank that names
+    none, or 0, says nothing about the overdraft, and writing that 0 over
+    the field wiped a Dispo entered by hand at every fetch; the account then
+    looked short and a transfer it could carry was refused.
+
+    Where the bank names no line but states what is available, the line is
+    what lies above the balance. It comes out smaller than the real one by
+    whatever the bank has reserved, never larger.
+    """
+    if line is not None and float(line) > EPSILON:
+        return round(float(line), 2)
+    if available is not None and balance is not None:
+        above = float(available) - float(balance)
+        if above > EPSILON:
+            return round(above, 2)
+    return None
+
+
+def in_flight(kefiya_login, fetched_at, now, exclude=None):
+    """What has left the account since the balance was read.
+
+    Orders sent after the balance was read, and dated orders the bank
+    executes after that day and up to today.
+    """
+    import frappe
+    from frappe.utils import flt, getdate
+
+    if not fetched_at:
+        return 0.0
+    names = [n for n in (exclude or []) if n] or [""]
+    total = 0.0
+    for row in frappe.get_all(
+            "Kefiya Transfer",
+            filters={"kefiya_login": kefiya_login, "docstatus": 1,
+                     "status": "Sent", "modified": (">", fetched_at),
+                     "name": ("not in", names)},
+            fields=["total_amount"], limit_page_length=0):
+        total += flt(row.total_amount)
+    for row in frappe.get_all(
+            "Kefiya Transfer",
+            filters={"kefiya_login": kefiya_login, "docstatus": 1,
+                     "status": "Scheduled at Bank",
+                     "execution_date": ("between", [
+                         getdate(fetched_at), getdate(now)]),
+                     "name": ("not in", names)},
+            fields=["total_amount", "execution_date"],
+            limit_page_length=0):
+        if getdate(row.execution_date) > getdate(fetched_at):
+            total += flt(row.total_amount)
+    return total
+
+
 def exempt(docs, scheduled):
     """The orders this check leaves to the bank, and the rest."""
     if scheduled:
@@ -93,7 +149,7 @@ def check(docs, scheduled=False):
     """
     import frappe
     from frappe import _
-    from frappe.utils import flt, fmt_money, getdate, now_datetime
+    from frappe.utils import flt, fmt_money, now_datetime
 
     from kefiya.utils.balance_visibility import may_see_balances
 
@@ -118,31 +174,11 @@ def check(docs, scheduled=False):
     balance = account.get("custom_account_balance")
     now = now_datetime()
 
-    in_flight = 0.0
-    if fetched_at:
-        names = [d.name for d in judged]
-        for row in frappe.get_all(
-                "Kefiya Transfer",
-                filters={"kefiya_login": login, "docstatus": 1,
-                         "status": "Sent", "modified": (">", fetched_at),
-                         "name": ("not in", names)},
-                fields=["total_amount"], limit_page_length=0):
-            in_flight += flt(row.total_amount)
-        for row in frappe.get_all(
-                "Kefiya Transfer",
-                filters={"kefiya_login": login, "docstatus": 1,
-                         "status": "Scheduled at Bank",
-                         "execution_date": ("between", [
-                             getdate(fetched_at), getdate(now)]),
-                         "name": ("not in", names)},
-                fields=["total_amount", "execution_date"],
-                limit_page_length=0):
-            if getdate(row.execution_date) > getdate(fetched_at):
-                in_flight += flt(row.total_amount)
-
+    flying = in_flight(login, fetched_at, now,
+                       exclude=[d.name for d in judged])
     total = sum(flt(d.total_amount) for d in judged)
     answer = verdict(total, balance, account.get("custom_credit_line"),
-                     fetched_at, now, in_flight)
+                     fetched_at, now, flying)
     if answer["ok"]:
         return None
 
@@ -158,7 +194,7 @@ def check(docs, scheduled=False):
             " available (balance and credit line), {2} already on its way,"
             " {3} left.").format(
                 fmt_money(total), fmt_money(answer["available"]),
-                fmt_money(in_flight), fmt_money(answer["left"]))
+                fmt_money(flying), fmt_money(answer["left"]))
     else:
         # Not this reader's to see -- the refusal must not tell them the
         # balance it refused against.
@@ -171,7 +207,12 @@ def check(docs, scheduled=False):
             "names": [d.name for d in judged], "kefiya_login": login,
             "total": total,
             "left": answer["left"] if seen else None,
+            # An approved order too: funds_way_out cancels it and enters it
+            # again, after the person confirmed exactly that.
             "can_split": 1 if (len(judged) == 1
-                               and getattr(judged[0], "docstatus", 1) == 0
+                               and getattr(judged[0], "docstatus", 1)
+                               in (0, 1)
                                and len(getattr(judged[0], "items", None)
-                                       or []) == 1) else 0}
+                                       or []) == 1) else 0,
+            "approved": 1 if (len(judged) == 1 and getattr(
+                judged[0], "docstatus", 0) == 1) else 0}

@@ -172,11 +172,13 @@ class TestTheCheckOnSend(unittest.TestCase):
         got = self.run_check([self.doc(5000)], self.ACCOUNT, may_see=False)
         self.assertIsNone(got["left"])
 
-    def test_an_approved_order_is_not_offered_a_split(self):
+    def test_an_approved_order_is_offered_a_split_that_reopens_it(self):
+        """Split before sending, approved orders included (18.12.2026); the
+        dialog then asks before the order is cancelled and entered again."""
         approved = _Doc(name="KT-NEW", kefiya_login="L1", total_amount=1500,
                         standing_order=None, docstatus=1, items=[object()])
-        self.assertEqual(self.run_check([approved], self.ACCOUNT)["can_split"],
-                         0)
+        got = self.run_check([approved], self.ACCOUNT)
+        self.assertEqual((got["can_split"], got["approved"]), (1, 1))
         two = _Doc(name="KT-NEW", kefiya_login="L1", total_amount=1500,
                    standing_order=None, docstatus=0,
                    items=[object(), object()])

@@ -56,15 +56,29 @@ kefiya.transfer_details = function (row, options) {
 		});
 	}
 
+	// Split before sending -- a draft or an approved order with one payment.
+	// The secondary button is "Correct" on a draft, so this one sits in the
+	// header; kefiya.offer_split checks limit and account and opens the dialog
+	// that can plan the parts.
+	if (options.canSplit && kefiya.offer_split) {
+		dialog.add_custom_action(__("Split"), function () {
+			dialog.hide();
+			kefiya.offer_split(row.name,
+				{ changed: options.onChanged || function () {} });
+		}, row.short ? "btn-warning" : "btn-default");
+	}
+
 	const field = dialog.fields_dict.body;
-	field.$wrapper.html(kefiya.transfer_details_html(row, undefined));
+	field.$wrapper.html(kefiya.transfer_details_html(row, undefined,
+		options.funds));
 	dialog.show();
 
 	// The receipts are fetched only once the order is actually looked at.
 	// Shipping them with every row of the list would fetch hundreds of file
 	// records to show none of them.
 	kefiya.transfer_attachments(row).then(function (files) {
-		field.$wrapper.html(kefiya.transfer_details_html(row, files));
+		field.$wrapper.html(kefiya.transfer_details_html(row, files,
+			options.funds));
 	});
 };
 
@@ -204,7 +218,7 @@ kefiya.transfer_kind = function (row) {
 		: __("SEPA transfer — one banking day");
 };
 
-kefiya.transfer_details_html = function (row, files) {
+kefiya.transfer_details_html = function (row, files, funds) {
 	const esc = frappe.utils.escape_html;
 	const dmy = function (d) {
 		return d ? frappe.datetime.str_to_user(d) : "";
@@ -340,7 +354,23 @@ kefiya.transfer_details_html = function (row, files) {
 	return "<div class='kef-form'>"
 		+ "<div class='kef-h'>" + __("Ordering party") + "</div>"
 		+ "<div class='kef-slip'>"
-		+ box(__("Paying account"), esc(row.bank_account || ""))
+		+ box(__("Paying account"), esc(row.bank_account || "")
+			+ (funds
+				? "<div class='text-muted small'>"
+					+ esc(__("available {0}", [money(funds.left)]))
+					+ (funds.credit_line
+						? " · " + esc(__("overdraft {0}",
+							[money(funds.credit_line)]))
+						: "")
+					+ "</div>"
+				: ""))
+		+ (row.short === "limit"
+			? "<div class='kef-note'>" + esc(row.short_reason
+				|| __("Over the bank's limit")) + "</div>"
+			: row.short === "funds"
+				? "<div class='kef-note'>"
+					+ esc(__("More than the account still carries")) + "</div>"
+				: "")
 		+ "<div class='kef-two'>"
 		+ box(__("Company"), esc(row.company || ""))
 		+ box(__("Order state"), stateHtml)

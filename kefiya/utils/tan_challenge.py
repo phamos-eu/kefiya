@@ -30,6 +30,7 @@ No frappe import: this is a decoder, and it is tested as one.
 """
 
 import base64
+import datetime
 import re
 
 #: The container both photoTAN and chipTAN-QR use ("Matrix-Code" in HHD_UC):
@@ -170,3 +171,46 @@ def challenge_of(response):
         }
 
     return challenge
+
+
+#: How long a parked challenge that wants typed digits is put in front of the
+#: user again rather than dropped. A bank keeps the dialog behind a photoTAN
+#: for minutes, not hours.
+TYPED_TAN_OPEN_MINUTES = 15
+
+
+def typed_tan_missing(decoupled, tan):
+    """Would this answer a challenge that wants digits with none?
+
+    A photoTAN or chipTAN challenge is answered with the digits the app
+    shows. Answered with nothing, comdirect says "9941 TAN nicht numerisch",
+    refuses the order and ends the dialog -- on 18.12.2026 that is what became
+    of an instant transfer whose photoTAN box never opened: the next request
+    on the access resumed the parked challenge and sent it an empty TAN.
+
+    A decoupled release has no digits: there, an empty answer is the status
+    query and is right.
+    """
+    if decoupled:
+        return False
+    return not str(tan if tan is not None else "").strip()
+
+
+def typed_challenge_still_open(parked_at, now,
+                               minutes=TYPED_TAN_OPEN_MINUTES):
+    """Is a parked typed challenge young enough to ask for its TAN again?"""
+    parked_at, now = _as_datetime(parked_at), _as_datetime(now)
+    if parked_at is None or now is None:
+        return False
+    return (now - parked_at) <= datetime.timedelta(minutes=minutes)
+
+
+def _as_datetime(value):
+    if isinstance(value, datetime.datetime):
+        return value
+    if isinstance(value, datetime.date):
+        return datetime.datetime.combine(value, datetime.time())
+    try:
+        return datetime.datetime.fromisoformat(str(value)[:26])
+    except (TypeError, ValueError):
+        return None
